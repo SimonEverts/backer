@@ -33,18 +33,25 @@ class FileGroupSet {
 public:
     FileGroupSet();
 
-    static FileGroupSet create(std::string path);
+    static FileGroupSet createForFiles(std::string path);
+    static FileGroupSet createForDirs(std::string path, bool onlyTopDirs);
 
-    void addAndGroupPotentialDuplicateFile(std::string path);
+    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> listAndGroupDuplicateFiles(std::string path);
+    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> listAndGroupDuplicateDirs(std::string path, bool onlyTopDirs);
 
-    long countFiles();
+    long countFiles(const std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& fileMap);
 
-    std::map<std::string, std::vector<backer::FileSystemEntry>> fileMap() {
+    void hashDir(FileSystemEntry& entry);
+    void findTopLevelDuplicateDirs(std::shared_ptr<FileSystemEntry>& currentEntry,
+                      std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupDirectories,
+                      std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& flatList);
+
+    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> fileMap() {
         return m_fileMap;
     }
 
 private:
-    std::map<std::string, std::vector<backer::FileSystemEntry>> m_fileMap;
+    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> m_fileMap;
 };
 
 } // namespace backer

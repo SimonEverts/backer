@@ -40,9 +40,8 @@ struct FileSystemEntry
 
     FileSystemEntryType type {FileSystemEntryType::File};
 
-    std::optional<std::vector<FileSystemEntry>> children;
-
-    bool isInDest { false }; // TODO remove
+    std::optional<std::weak_ptr<FileSystemEntry>> parent;
+    std::optional<std::vector<std::shared_ptr<FileSystemEntry>>> children;
 };
 
 } // namespace backer
