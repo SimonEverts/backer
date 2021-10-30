@@ -19,6 +19,7 @@
 
 #include "katla/core/core.h"
 
+#include "base-group-set.h"
 #include "file-data.h"
 
 #include <cstddef>
@@ -29,28 +30,14 @@
 
 namespace backer {
 
-class FileGroupSet {
+class FileGroupSet : public BaseGroupSet {
 public:
     FileGroupSet();
 
-    static FileGroupSet createForFiles(std::string path);
-    static FileGroupSet createForDirs(std::string path, bool onlyTopDirs);
+    static FileGroupSet createFromPath(std::string path);
+    static FileGroupSet createFromFlattenedList(std::string path, bool onlyTopDirs);
 
-    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> listAndGroupDuplicateFiles(std::string path);
-    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> listAndGroupDuplicateDirs(std::string path, bool onlyTopDirs);
-
-    long countFiles(const std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& fileMap);
-
-    void hashDir(FileSystemEntry& entry);
-
-    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> fileMap() {
-        return m_fileMap;
-    }
-
-private:
-    void removeDuplicateEntriesWithDuplicateParent(std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupedDirectories);
-
-    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> m_fileMap;
+    std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> listAndGroupDuplicateFiles(const std::vector<std::shared_ptr<backer::FileSystemEntry>>& flattenedList);
 };
 
 } // namespace backer
