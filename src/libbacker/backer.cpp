@@ -3,6 +3,8 @@
 #include "core/core.h"
 #include "katla/core/posix-file.h"
 
+#include "fmt/ranges.h"
+
 #include <filesystem>
 #include <openssl/sha.h>
 
@@ -87,7 +89,7 @@ namespace backer {
         std::stringstream ss;
 
         for (auto o : hash) {
-            ss << katla::format("{:02X}", o);
+            ss << fmt::format("{:02X}", static_cast<unsigned int>(o));
         }
 
         return ss.str();

@@ -2,6 +2,7 @@ cmake_minimum_required(VERSION 3.10)
 project(backer)
 
 include(cmake/cmake-common.txt)
+enable_testing()
 
 option(USE_SYSTEM_GSL "Use system GSL library" ON)
 option(USE_SYSTEM_LIBWEBSOCKETS "use system libwebsockets" OFF) # using included libwebsockets as system version on ubuntu 1804 is too old

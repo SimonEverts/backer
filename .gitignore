@@ -9,3 +9,4 @@ cmake/
 CMakeFiles/
 CMakeCache.txt
 file-index.db.sqlite
+build-debug/
