@@ -145,6 +145,36 @@ namespace backer {
         }
     }
 
+    TEST(BackerTests, FilterSubsetBackupRootTest) {
+        auto path = katla::format("{}/{}", CMAKE_SOURCE_DIR, "tests/test-sets/backup-root-subset");
+
+        auto rootEntry = FileTree::create(path);
+        auto flatList = FileTree::flatten(rootEntry);
+
+        auto dirGroupSet = DirGroupSet();
+        auto pairs = dirGroupSet.filterSubsetDirs(flatList, false);
+
+        bool backupAIsSubsetOfB = false;
+        bool backupBIsSubsetOfA = false;
+        for (const auto& pair : pairs) {
+            auto candidate = pair.first.lock();
+            auto keeper = pair.second.lock();
+            if (!candidate || !keeper) {
+                continue;
+            }
+
+            if (candidate->relativePath == "backup-A" && keeper->relativePath == "backup-B") {
+                backupAIsSubsetOfB = true;
+            }
+            if (candidate->relativePath == "backup-B" && keeper->relativePath == "backup-A") {
+                backupBIsSubsetOfA = true;
+            }
+        }
+
+        EXPECT_TRUE(backupAIsSubsetOfB);
+        EXPECT_FALSE(backupBIsSubsetOfA);
+    }
+
     outcome::result<std::string> createTemporaryDir() {
         std::string dirTemplate = "/tmp/katla-test-XXXXXX";
         if (mkdtemp(dirTemplate.data()) == NULL) {
