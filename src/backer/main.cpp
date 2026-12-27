@@ -3,6 +3,7 @@
 #include "katla/core/string-utils.h"
 
 #include "libbacker/backer.h"
+#include "libbacker/dir-group-set.h"
 #include "libbacker/file-data.h"
 #include "libbacker/file-tree.h"
 #include "libbacker/file-group-set.h"
@@ -23,6 +24,37 @@
 
 #include <exception>
 
+namespace {
+    void printDuplicateDirectoryGroups(
+        const std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groups)
+    {
+        std::map<long long, std::vector<std::vector<std::shared_ptr<backer::FileSystemEntry>>>> sortedGroups;
+        for (const auto& group : groups) {
+            if (group.second.size() < 2) {
+                continue;
+            }
+
+            auto size = group.second.front()->size;
+            sortedGroups[size].push_back(group.second);
+        }
+
+        katla::printInfo("Duplicates:");
+        for (const auto& sizeGroup : sortedGroups) {
+            for (const auto& group : sizeGroup.second) {
+                katla::printInfo("-");
+                for (const auto& entry : group) {
+                    katla::printInfo("  {:<20} {} {:<20}",
+                                     katla::string::humanFileSize(entry->size),
+                                     entry->relativePath,
+                                     entry->hash.has_value()
+                                         ? backer::Backer::formatHash(entry->hash.value())
+                                         : "");
+                }
+            }
+        }
+    }
+}
+
 int main(int argc, char* argv[])
 {
     try {
@@ -31,8 +63,10 @@ int main(int argc, char* argv[])
         options.add_options()
                 ("h,help", "Print help")
                 ("s,source", "Source path", cxxopts::value<std::string>())
-                ("c,command", "Specify command, options are: {list}", cxxopts::value<std::string>())
+                ("c,command", "Specify command", cxxopts::value<std::string>())
                 ("o,output", "Output file", cxxopts::value<std::string>())
+                ("t,top-level", "Group only top-level directories",
+                 cxxopts::value<bool>()->default_value("true"))
                 ("a,args", "last tmp", cxxopts::value<std::vector<std::string>>());
         options.parse_positional({"command", "args"});
 
@@ -64,6 +98,24 @@ int main(int argc, char* argv[])
                 }
             }
 
+            return EXIT_SUCCESS;
+        }
+
+        if (command == "find-duplicate-dirs") {
+            std::string path = ".";
+            if (optionsResult.count("args")) {
+                auto arguments = optionsResult["args"].as<std::vector<std::string>>();
+                if (!arguments.empty()) {
+                    path = arguments.front();
+                }
+            }
+            if (optionsResult.count("source")) {
+                path = optionsResult["source"].as<std::string>();
+            }
+
+            auto onlyTopDirs = optionsResult["top-level"].as<bool>();
+            auto dirGroup = backer::DirGroupSet::createFromPath(path, onlyTopDirs);
+            printDuplicateDirectoryGroups(dirGroup.fileMap());
             return EXIT_SUCCESS;
         }
 
@@ -234,35 +286,12 @@ int main(int argc, char* argv[])
 
                 auto flatList = backer::FileTree::flatten(fileTree);
 
-                auto dirGroup = backer::DirGroupSet::createFromFlattenedList(flatList, true);
+                auto onlyTopDirs = optionsResult["top-level"].as<bool>();
+                auto dirGroup = backer::DirGroupSet::createFromFlattenedList(flatList, onlyTopDirs);
                 auto dupList = dirGroup.fileMap();
 
-                std::map<long long, std::vector<std::vector<std::shared_ptr<backer::FileSystemEntry>>>> sortedDupGroup;
-
-                for(auto& groupIt : dupList) {
-                    if(groupIt.second.size() < 2) {
-                        continue;
-                    }
-                    auto size = groupIt.second.front()->size;
-                    
-                    auto findIt = sortedDupGroup.find(size);
-                    if (findIt == sortedDupGroup.end()) {
-                        sortedDupGroup[size] = {};
-                    }
-
-                    sortedDupGroup[size].push_back(groupIt.second);
-                }
-
                 if (!outPath.has_value()) {
-                    katla::printInfo("Duplicates:");
-                    for(auto& sizeIt : sortedDupGroup) {
-                        for(auto& groupIt : sizeIt.second) {
-                            katla::printInfo("-");
-                            for(auto& entryIt : groupIt) {
-                                katla::printInfo("  {:<20} {} {:<20}", katla::string::humanFileSize(entryIt->size), entryIt->relativePath, entryIt->hash.has_value() ? backer::Backer::formatHash(entryIt->hash.value()) : "");
-                            }
-                        }
-                    }
+                    printDuplicateDirectoryGroups(dupList);
                 } else {
                     // outPath
                 }

@@ -12,9 +12,68 @@
 #include <filesystem>
 #include <memory>
 #include <openssl/md5.h>
+#include <set>
 #include <unistd.h>
 
 namespace backer {
+
+    namespace {
+        bool isTopLevelDir(const std::shared_ptr<FileSystemEntry>& entry)
+        {
+            if (!entry->parent.has_value()) {
+                return false;
+            }
+
+            auto parent = entry->parent.value().lock();
+            return parent && !parent->parent.has_value();
+        }
+
+        bool isAncestorOf(const std::shared_ptr<FileSystemEntry>& ancestor,
+                          const std::shared_ptr<FileSystemEntry>& entry)
+        {
+            auto parent = entry->parent;
+            while (parent.has_value()) {
+                auto current = parent.value().lock();
+                if (!current) {
+                    return false;
+                }
+                if (current == ancestor) {
+                    return true;
+                }
+                parent = current->parent;
+            }
+            return false;
+        }
+
+        bool containsAllFiles(const std::shared_ptr<FileSystemEntry>& candidate,
+                              const std::shared_ptr<FileSystemEntry>& keeper)
+        {
+            std::map<std::string, size_t> keeperHashes;
+            for (const auto& entry : FileTree::flatten(keeper)) {
+                if (entry->type == FileSystemEntryType::File && entry->hash.has_value()) {
+                    keeperHashes[Backer::formatHash(entry->hash.value())]++;
+                }
+            }
+
+            for (const auto& entry : FileTree::flatten(candidate)) {
+                if (entry->type != FileSystemEntryType::File) {
+                    continue;
+                }
+                if (!entry->hash.has_value()) {
+                    return false;
+                }
+
+                auto hash = Backer::formatHash(entry->hash.value());
+                auto findIt = keeperHashes.find(hash);
+                if (findIt == keeperHashes.end() || findIt->second == 0) {
+                    return false;
+                }
+                findIt->second--;
+            }
+
+            return true;
+        }
+    }
 
     DirGroupSet::DirGroupSet() = default;
 
@@ -60,6 +119,7 @@ namespace backer {
 
         // get all parents from duplicate files as candidate dirs
         std::vector<std::pair<std::weak_ptr<FileSystemEntry>, std::weak_ptr<FileSystemEntry>>> resultList;
+        std::set<std::pair<std::string, std::string>> resultPairs;
         for(const auto& groupIt : groupDuplicates) {
             if (groupIt.second.size() <= 1) {
                 continue;
@@ -72,18 +132,20 @@ namespace backer {
 
             std::map<std::string, std::weak_ptr<FileSystemEntry>> parents;
             for(const auto& dup : groupIt.second) {
-                if (!dup->parent.has_value()) {
-                    continue;
+                auto parent = dup->parent;
+                while (parent.has_value()) {
+                    auto parentEntry = parent.value().lock();
+                    if (!parentEntry) {
+                        break;
+                    }
+                    parents[parentEntry->relativePath] = parent.value();
+                    parent = parentEntry->parent;
                 }
-                auto parent = dup->parent.value();
-                parents[parent.lock()->relativePath] = parent;
             }
 
             // for (auto& it : parents) {
             //     katla::printInfo("parent: {} {} {}", groupIt.second[0]->relativePath, it.first, it.second.lock()->absolutePath);
             // }
-
-            // TODO: include parents of parents?
 
             for(auto& parentItA : parents) {
                 auto parentEntryA = parentItA.second.lock();
@@ -96,27 +158,6 @@ namespace backer {
                 //     continue;
                 // }
 
-                // get list of all A's parents, so we can exclude them later
-                std::vector<std::string> parentsOfA;
-                std::optional<std::weak_ptr<FileSystemEntry>> parentIt = parentEntryA->parent;
-                while(parentIt.has_value()) {
-                    auto entry = parentIt.value().lock();
-                    parentsOfA.push_back(entry->relativePath);
-                    parentIt = entry->parent;
-                }
-
-                // katla::printInfo("parents of {}: {}", parentEntryA->relativePath, parentsOfA.size());
-                // for(auto& it : parentsOfA) {
-                //     katla::printInfo(" - {}", it);
-                // }
-
-                auto flatListA = FileTree::flatten(parentEntryA);
-
-                // TODO set minimum dir size for now to improve speed
-                // if (flatListA.size() < 100) {
-                //     continue;
-                // }
-
                 for(auto& parentItB : parents) {
                     if (parentItB.first == parentItA.first) {
                         continue;
@@ -124,49 +165,24 @@ namespace backer {
                     
                     auto parentEntryB = parentItB.second.lock();
 
-                    // skip if parentItB is parent of parentItA
-                    auto findIt = std::find(parentsOfA.begin(), parentsOfA.end(), parentEntryB->relativePath);
-                    if (findIt != parentsOfA.end()) {
+                    if (onlyTopDirs && (!isTopLevelDir(parentEntryA) || !isTopLevelDir(parentEntryB))) {
                         continue;
                     }
 
-                    auto flatListB = FileTree::flatten(parentEntryB);
-
-                    std::map<std::string, std::shared_ptr<FileSystemEntry>> flatMapB;
-                    for(auto& itListB : flatListB) {
-                        flatMapB[itListB->relativePath] = itListB;
+                    if (isAncestorOf(parentEntryB, parentEntryA)) {
+                        continue;
                     }
 
-                    bool allAinB = true;
-                    // check if pathB contains everything from pathA
-                    for(auto& itA : flatListA) {
-                        if (itA->type == FileSystemEntryType::Dir) {
+                    if (parentEntryA->hash == parentEntryB->hash) {
+                        continue;
+                    }
+
+                    if (containsAllFiles(parentEntryA, parentEntryB)) {
+                        auto pair = std::make_pair(parentEntryA->relativePath, parentEntryB->relativePath);
+                        if (resultPairs.find(pair) != resultPairs.end()) {
                             continue;
                         }
-
-                        auto trimmedPathA = katla::string::trimPrefix(itA->relativePath, parentEntryA->relativePath);
-                        // katla::printInfo("trimA: {} {} {}", itA->relativePath, parentEntryA->relativePath, trimmedPathA);
-                        bool itAinB = false;
-                        for(auto& itB : flatMapB) {
-                            if(itB.second->type == FileSystemEntryType::Dir) {
-                                continue;
-                            }
-
-                            auto trimmedPathB = katla::string::trimPrefix(itB.second->relativePath, parentEntryB->relativePath);
-                            // katla::printInfo("trimB: {} {} {}", itB.second->relativePath, parentEntryB->relativePath, trimmedPathB);
-
-                            if (trimmedPathA == trimmedPathB &&
-                                    backer::Backer::formatHash(itA->hash.value()) == backer::Backer::formatHash(itB.second->hash.value())) {
-                                itAinB = true;
-                            }
-                        }
-
-                        if (!itAinB) {
-                            allAinB = false;
-                        }
-                    }
-
-                    if(allAinB) {
+                        resultPairs.insert(pair);
                         resultList.push_back({parentItA.second, parentItB.second});
                     }
                 }
