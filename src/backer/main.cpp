@@ -308,8 +308,7 @@ int main(int argc, char* argv[])
                 auto fileIndex = backer::FileIndexDatabase::open(fileIndexPath);
                 auto fileList = fileIndex.getFileIndex();
 
-                auto fileTree = backer::FileTree::create(path);
-                backer::FileTree::fillDataFromIndex(*fileTree, fileList);
+                auto fileTree = backer::FileTree::createFromIndex(fileList);
                 backer::FileTree::recursiveHash(*fileTree);
 
                 auto flatList = backer::FileTree::flatten(fileTree);
@@ -364,8 +363,7 @@ int main(int argc, char* argv[])
                 auto fileIndex = backer::FileIndexDatabase::open(fileIndexPath);
                 auto fileList = fileIndex.getFileIndex();
 
-                auto fileTree = backer::FileTree::create(path);
-                backer::FileTree::fillDataFromIndex(*fileTree, fileList);
+                auto fileTree = backer::FileTree::createFromIndex(fileList);
                 backer::FileTree::recursiveHash(*fileTree);
 
                 auto flatList = backer::FileTree::flatten(fileTree);

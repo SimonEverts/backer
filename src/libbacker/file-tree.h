@@ -35,6 +35,7 @@ public:
     FileTree();
 
     static std::shared_ptr<FileSystemEntry> create(std::string path);
+    static std::shared_ptr<FileSystemEntry> createFromIndex(const std::vector<FileSystemEntry>& index);
 
     static std::vector<std::shared_ptr<backer::FileSystemEntry>> flatten(const std::shared_ptr<FileSystemEntry>& entry);
 
