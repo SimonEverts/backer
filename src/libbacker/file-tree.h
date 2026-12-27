@@ -37,6 +37,9 @@ public:
 
     // Sub-directories whose name is in excludedDirNames are skipped, and reported on stderr.
     static std::shared_ptr<FileSystemEntry> create(std::string path, const std::set<std::string>& excludedDirNames = {});
+    // Tree of the entries in an index, without looking at the files on disk. The result is
+    // only as recent as the index, so don't use it to decide what can be removed.
+    static std::shared_ptr<FileSystemEntry> createFromIndex(const std::vector<FileSystemEntry>& index);
 
     static std::vector<std::shared_ptr<backer::FileSystemEntry>> flatten(const std::shared_ptr<FileSystemEntry>& entry);
 

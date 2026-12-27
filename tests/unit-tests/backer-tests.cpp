@@ -440,6 +440,41 @@ namespace backer {
         EXPECT_EQ(secondOrder, firstOrder);
     }
 
+    TEST(BackerTests, CreateFileTreeFromIndexDoesNotRequireSourceDirectoryTest) {
+        std::vector<FileSystemEntry> index;
+
+        FileSystemEntry alphaFile;
+        alphaFile.name = "alpha.txt";
+        alphaFile.relativePath = "alpha/alpha.txt";
+        alphaFile.size = 5;
+        alphaFile.type = FileSystemEntryType::File;
+        index.push_back(alphaFile);
+
+        FileSystemEntry betaFile;
+        betaFile.name = "beta.txt";
+        betaFile.relativePath = "beta/beta.txt";
+        betaFile.size = 5;
+        betaFile.type = FileSystemEntryType::File;
+        index.push_back(betaFile);
+
+        FileSystemEntry alphaDir;
+        alphaDir.name = "alpha";
+        alphaDir.relativePath = "alpha";
+        alphaDir.size = 5;
+        alphaDir.type = FileSystemEntryType::Dir;
+        index.push_back(alphaDir);
+
+        const auto root = FileTree::createFromIndex(index);
+        ASSERT_TRUE(root->children.has_value());
+        ASSERT_EQ(root->children->size(), 2);
+
+        EXPECT_EQ(root->children->at(0)->relativePath, "alpha");
+        EXPECT_EQ(root->children->at(1)->relativePath, "beta");
+        ASSERT_EQ(root->children->at(0)->children->size(), 1);
+        EXPECT_EQ(root->children->at(0)->children->at(0)->relativePath, "alpha/alpha.txt");
+        EXPECT_TRUE(root->children->at(0)->children->at(0)->parent.has_value());
+    }
+
     // Creates the given files (relative path -> content) in a temporary directory
     // and returns the subset pairs that are found in it.
     std::set<std::pair<std::string, std::string>>
