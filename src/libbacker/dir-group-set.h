@@ -44,7 +44,9 @@ private:
     std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>
     listAndGroupDuplicateDirs(const std::vector<std::shared_ptr<backer::FileSystemEntry>>& flattenedList, bool onlyTopDirs);
 
-    void removeDuplicateEntriesWithDuplicateParent(std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupedDirectories);
+    // Suppress a subdirectory duplicate match when its parent directories
+    // are already represented as duplicate top-level directories.
+    void removeSubdirMatchesWithDuplicateParents(std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupedDirectories);
 };
 
 } // namespace backer
