@@ -18,7 +18,7 @@
 namespace backer {
 
     namespace {
-        bool isTopLevelDir(const std::shared_ptr<FileSystemEntry>& entry)
+        bool isImmediateChildOfRoot(const std::shared_ptr<FileSystemEntry>& entry)
         {
             if (!entry->parent.has_value()) {
                 return false;
@@ -165,7 +165,8 @@ namespace backer {
                     
                     auto parentEntryB = parentItB.second.lock();
 
-                    if (onlyTopDirs && (!isTopLevelDir(parentEntryA) || !isTopLevelDir(parentEntryB))) {
+                    if (onlyTopDirs &&
+                        (!isImmediateChildOfRoot(parentEntryA) || !isImmediateChildOfRoot(parentEntryB))) {
                         continue;
                     }
 
@@ -220,7 +221,7 @@ namespace backer {
         }
 
         if (onlyTopDirs) {
-            removeDuplicateEntriesWithDuplicateParent(groupDirectories);
+            removeSubdirMatchesWithDuplicateParents(groupDirectories);
         }
 
         for(auto& groupIt : groupDirectories) {
@@ -235,21 +236,14 @@ namespace backer {
         return groupDirectories;
     }
 
-    void DirGroupSet::removeDuplicateEntriesWithDuplicateParent(std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupDirectories)
+    void DirGroupSet::removeSubdirMatchesWithDuplicateParents(std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupDirectories)
     {
-        // for(auto& it : groupDirectories) {
-        //     katla::printInfo("{}-{}", it.first, it.second.size());
-        //     for(auto& x : it.second) {
-        //         katla::printInfo(" - {}-{}", x->relativePath, backer::Backer::formatHash(x->hash));
-        //     }
-        // }
-
-        // Remove subdir's with same parent hash
-        // TODO own method
+        // This mode deliberately suppresses subdirectory matches covered by
+        // duplicate parent directories. It is separate from selecting only
+        // directories that are immediate children of the scanned root.
         for(auto& flatIt : groupDirectories) {
             auto& childList = flatIt.second;
             
-            // Don't interested if current entry is not a duplicate
             if (childList.size() < 2) {
                 continue;
             }
@@ -260,16 +254,19 @@ namespace backer {
                     continue;
                 }
 
-                auto parentHash = backer::Backer::formatHash(dubIt->parent->lock()->hash.value());
+                auto parent = dubIt->parent->lock();
+                if (!parent || !parent->hash.has_value()) {
+                    continue;
+                }
+
+                auto parentHash = backer::Backer::formatHash(parent->hash.value());
                 auto key = katla::format("dir-{}", parentHash);
 
-                // if parent is not in groupdirs and not a duplicate, skip to next
                 auto findIt = groupDirectories.find(key);
                 if (findIt == groupDirectories.end() || findIt->second.size() < 2) {
                     continue;
                 }
 
-                // katla::printInfo("remove child 1: {}", dubIt->absolutePath);
                 removeList.push_back(dubIt);
             }
 
@@ -278,19 +275,28 @@ namespace backer {
                 while (childIt != std::end(childList)) {
                     auto& parentOpt = (*childIt)->parent;
                     if (!parentOpt.has_value()) {
+                        ++childIt;
                         continue;
                     }
                     auto parent = parentOpt.value().lock();
+                    if (!parent || !parent->hash.has_value() ||
+                        !(*childIt)->hash.has_value() || !removeIt->hash.has_value()) {
+                        ++childIt;
+                        continue;
+                    }
 
                     auto childHash = backer::Backer::formatHash((*childIt)->hash.value());
                     auto parentHash = backer::Backer::formatHash(parent->hash.value());
                     
                     auto removeHash = backer::Backer::formatHash(removeIt->hash.value());
-                    auto removeParentHash = backer::Backer::formatHash(removeIt->parent->lock()->hash.value());
+                    auto removeParent = removeIt->parent ? removeIt->parent->lock() : std::shared_ptr<FileSystemEntry>{};
+                    if (!removeParent || !removeParent->hash.has_value()) {
+                        ++childIt;
+                        continue;
+                    }
+                    auto removeParentHash = backer::Backer::formatHash(removeParent->hash.value());
 
-                    // Remove childs with the same parent, but only for that parent
                     if (parentHash == removeParentHash && childHash == removeHash) {
-                        // katla::printInfo("remove child 2: {}", (*childIt)->absolutePath);
                         childIt = childList.erase(childIt);
                     } else {
                         ++childIt;
