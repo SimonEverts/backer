@@ -8,6 +8,7 @@
 #include "libbacker/file-tree.h"
 #include "libbacker/file-group-set.h"
 #include "libbacker/file-index-database.h"
+#include "libbacker/snapshot-comparison.h"
 
 #include "cxxopts.hpp"
 
@@ -21,6 +22,7 @@
 #include <cstdio>
 #include <cstdint>
 #include <cstddef>
+#include <iostream>
 
 #include <exception>
 
@@ -63,8 +65,10 @@ int main(int argc, char* argv[])
         options.add_options()
                 ("h,help", "Print help")
                 ("s,source", "Source path", cxxopts::value<std::string>())
-                ("c,command", "Specify command", cxxopts::value<std::string>())
+                ("c,command", "Specify command: {list, create-file-index, scan-backups, compare}", cxxopts::value<std::string>())
                 ("o,output", "Output file", cxxopts::value<std::string>())
+                ("candidate", "Candidate snapshot path", cxxopts::value<std::string>())
+                ("keeper", "Keeper snapshot path", cxxopts::value<std::string>())
                 ("t,top-level", "Group only top-level directories",
                  cxxopts::value<bool>()->default_value("true"))
                 ("a,args", "last tmp", cxxopts::value<std::vector<std::string>>());
@@ -78,6 +82,30 @@ int main(int argc, char* argv[])
         }
 
         auto command = optionsResult["command"].as<std::string>();
+
+        if (command == "scan-backups") {
+            if (!optionsResult.count("source")) {
+                katla::print(stderr, "scan-backups requires --source <directory>.\n");
+                return EXIT_FAILURE;
+            }
+
+            auto scan = backer::scanBackupRoot(optionsResult["source"].as<std::string>());
+            std::cout << backer::toJson(scan) << '\n';
+            return EXIT_SUCCESS;
+        }
+
+        if (command == "compare") {
+            if (!optionsResult.count("candidate") || !optionsResult.count("keeper")) {
+                katla::print(stderr, "compare requires --candidate <directory> and --keeper <directory>.\n");
+                return EXIT_FAILURE;
+            }
+
+            auto comparison = backer::compareSnapshots(
+                optionsResult["candidate"].as<std::string>(),
+                optionsResult["keeper"].as<std::string>());
+            std::cout << backer::toJson(comparison) << '\n';
+            return EXIT_SUCCESS;
+        }
 
         backer::FileGroupSet fileGroupSet;
 
