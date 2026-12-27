@@ -23,6 +23,8 @@
 #include "libbacker/file-tree.h"
 
 #include <set>
+#include <filesystem>
+#include <fstream>
 #include <variant>
 
 namespace backer {
@@ -265,6 +267,41 @@ namespace backer {
             return std::make_error_code(static_cast<std::errc>(errno));
         }
         return dirTemplate;
+    }
+
+    TEST(BackerTests, DirectoryChildrenAreSortedRegardlessOfCreationOrderTest) {
+        namespace fs = std::filesystem;
+
+        auto temporaryDirResult = createTemporaryDir();
+        ASSERT_TRUE(temporaryDirResult);
+        fs::path temporaryDir = temporaryDirResult.value();
+        fs::path firstDir = temporaryDir / "first";
+        fs::path secondDir = temporaryDir / "second";
+        fs::create_directories(firstDir);
+        fs::create_directories(secondDir);
+
+        for (const auto& name : {"gamma", "beta", "alpha"}) {
+            std::ofstream(firstDir / name) << name;
+        }
+        for (const auto& name : {"alpha", "beta", "gamma"}) {
+            std::ofstream(secondDir / name) << name;
+        }
+
+        auto firstTree = FileTree::create(firstDir.string());
+        auto secondTree = FileTree::create(secondDir.string());
+        std::vector<std::string> firstOrder;
+        std::vector<std::string> secondOrder;
+        for (const auto& child : firstTree->children.value()) {
+            firstOrder.push_back(child->name);
+        }
+        for (const auto& child : secondTree->children.value()) {
+            secondOrder.push_back(child->name);
+        }
+
+        fs::remove_all(temporaryDir);
+
+        EXPECT_EQ(firstOrder, (std::vector<std::string>{"alpha", "beta", "gamma"}));
+        EXPECT_EQ(secondOrder, firstOrder);
     }
 }
 

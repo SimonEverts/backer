@@ -5,6 +5,7 @@
 
 #include "backer.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <openssl/md5.h>
 #include <optional>
@@ -130,6 +131,12 @@ namespace backer {
                 dirData->children->push_back(std::move(childDirData));
             }      
         }
+
+        std::sort(dirData->children->begin(), dirData->children->end(),
+                  [](const std::shared_ptr<FileSystemEntry>& lhs,
+                     const std::shared_ptr<FileSystemEntry>& rhs) {
+                      return lhs->relativePath < rhs->relativePath;
+                  });
 
         dirData->size = dirSize;
 
