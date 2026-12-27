@@ -22,9 +22,25 @@
 #include "libbacker/backer.h"
 #include "libbacker/file-tree.h"
 
+#include <set>
 #include <variant>
 
 namespace backer {
+
+    std::set<std::pair<std::string, std::string>>
+    subsetPairPaths(const std::vector<std::pair<std::weak_ptr<FileSystemEntry>, std::weak_ptr<FileSystemEntry>>>& pairs)
+    {
+        std::set<std::pair<std::string, std::string>> result;
+        for (const auto& pair : pairs) {
+            auto candidate = pair.first.lock();
+            auto keeper = pair.second.lock();
+            if (candidate && keeper) {
+                result.insert({candidate->relativePath, keeper->relativePath});
+            }
+        }
+        return result;
+    }
+
 /*
 - duplicate file test
 - different file test
@@ -58,10 +74,68 @@ namespace backer {
         //     katla::printInfo("{}-{}", it.first, it.second.size());
         // }
 
-        ASSERT_TRUE(fileMap.size() == 3) << "Expected 3 groups";
+        ASSERT_TRUE(fileMap.size() == 5) << "Expected 5 groups";
         ASSERT_TRUE(fileMap["diff1-6"].size() == 1);
         ASSERT_TRUE(fileMap["diff2-6"].size() == 1);
         ASSERT_TRUE(fileMap["dup-4-94DD9502B0AE09B64CD5A874E165EA17F002F71A3E6C88E9BA9F3A48ADFCF443"].size() == 2);
+
+        int sameGroups = 0;
+        for (const auto& group : fileMap) {
+            if (group.first.rfind("same-6-", 0) == 0) {
+                EXPECT_EQ(group.second.size(), 1);
+                sameGroups++;
+            }
+        }
+        EXPECT_EQ(sameGroups, 2);
+    }
+
+    TEST(BackerTests, HashCollisionDoesNotCreateFalseDuplicateGroupTest) {
+        auto path = katla::format("{}/{}", CMAKE_SOURCE_DIR, "tests/test-sets/group-potential-duplicate-files");
+        auto rootEntry = FileTree::create(path);
+        auto flatList = FileTree::flatten(rootEntry);
+
+        std::vector<std::byte> collisionHash(32, std::byte{0x42});
+        for (const auto& entry : flatList) {
+            if (entry->name == "same") {
+                entry->hash = collisionHash;
+            }
+        }
+
+        FileGroupSet fileGroupSet;
+        auto fileMap = fileGroupSet.listAndGroupDuplicateFiles(flatList);
+
+        int sameGroups = 0;
+        for (const auto& group : fileMap) {
+            if (group.first.rfind("same-6-", 0) == 0) {
+                EXPECT_EQ(group.second.size(), 1);
+                sameGroups++;
+            }
+        }
+        EXPECT_EQ(sameGroups, 2);
+    }
+
+    TEST(BackerTests, DirectoryHashIsStableAcrossChildOrderTest) {
+        auto fileA = std::make_shared<FileSystemEntry>();
+        fileA->name = "a";
+        fileA->relativePath = "a";
+        fileA->size = 1;
+
+        auto fileB = std::make_shared<FileSystemEntry>();
+        fileB->name = "b";
+        fileB->relativePath = "b";
+        fileB->size = 1;
+
+        FileSystemEntry firstDir;
+        firstDir.children = std::vector<std::shared_ptr<FileSystemEntry>>{fileA, fileB};
+
+        FileSystemEntry secondDir;
+        secondDir.children = std::vector<std::shared_ptr<FileSystemEntry>>{fileB, fileA};
+
+        BaseGroupSet groupSet;
+        groupSet.hashDir(firstDir);
+        groupSet.hashDir(secondDir);
+
+        EXPECT_EQ(firstDir.hash, secondDir.hash);
     }
 
     TEST(BackerTests, GroupPotentialDuplicateDirTest) {
@@ -106,11 +180,13 @@ namespace backer {
         // Don't include the dup1/2/dup-sub dirs as they are not top level dirs
         ASSERT_TRUE(fileMap.size() == 6) << katla::format("Expected 6 groups instead of {}", fileMap.size());
 
-        for(auto& it : fileMap) {
-            if (it.first == "dir-DC9AA83DDDF9368E758275ECFCC6839DD5AB0DC8471F14360CAF89FA542F3827") {
-                ASSERT_TRUE(it.second.size() == 2) << katla::format("Duplicate dir not found!");
-            } else {
-                ASSERT_TRUE(it.second.size() == 1) << katla::format("Found false positive duplicates!");
+        auto duplicateGroup = fileMap.find("dir-DC9AA83DDDF9368E758275ECFCC6839DD5AB0DC8471F14360CAF89FA542F3827");
+        ASSERT_NE(duplicateGroup, fileMap.end()) << "Duplicate dir not found!";
+        EXPECT_EQ(duplicateGroup->second.size(), 2);
+
+        for (const auto& group : fileMap) {
+            if (group.first != duplicateGroup->first) {
+                EXPECT_EQ(group.second.size(), 1) << "Found false positive duplicate";
             }
         }
     }
@@ -125,26 +201,22 @@ namespace backer {
         auto dirGroupSet = DirGroupSet();
         auto pairs = dirGroupSet.filterSubsetDirs(flatList, false);
 
-        for(auto& it : pairs) {
-            katla::printInfo("{} <-> {}", it.first.lock()->relativePath, it.second.lock()->relativePath);
+        auto pairPaths = subsetPairPaths(pairs);
+        EXPECT_TRUE(pairPaths.count({"subset-A/dup1/dup-sub", "subset-B/dup1"}));
+        EXPECT_TRUE(pairPaths.count({"subset-B/dup1/dup-sub", "subset-A/dup1"}));
+
+        EXPECT_FALSE(pairPaths.count({"subset-A/dup1/dup-sub", "subset-A/dup1"}));
+        EXPECT_FALSE(pairPaths.count({"subset-A/dup1", "subset-B/dup1"}));
+        EXPECT_FALSE(pairPaths.count({"subset-B/dup1", "subset-A/dup1"}));
+
+        for (const auto& pair : pairs) {
+            auto candidate = pair.first.lock();
+            auto keeper = pair.second.lock();
+            ASSERT_TRUE(candidate);
+            ASSERT_TRUE(keeper);
+            EXPECT_FALSE(candidate->hash == keeper->hash)
+                << candidate->relativePath << " and " << keeper->relativePath << " are equal";
         }
-
-        // Stale test as the subset dirs are now one level deeper than before, so the subset-A and subset-B dirs are not detected as duplicates anymore
-
-        // ASSERT_TRUE(pairs.size() == 3) << katla::format("Expected 3 groups instead of {}", pairs.size());
-
-        // for(auto& it : pairs) {
-        //     if ((it.first.lock()->relativePath == "subset-A" && it.second.lock()->relativePath == "subset-B")) {
-        //         continue;
-        //     } else {
-        //         FAIL() << katla::format("match not found {} -> {}", it.first.lock()->relativePath, it.second.lock()->relativePath);
-        //     }
-        //     // if (it.first.lock()->relativePath == "dir-90C2D380A501D3866D83DD8AA6E0BD6046E3A9E745E757B34EE1D762E0C1E611") {
-        //     //     ASSERT_TRUE(it.second.size() == 2) << katla::format("Duplicate dir not found!");
-        //     // } else {
-        //     //     ASSERT_TRUE(it.second.size() == 1) << katla::format("Found false positive duplicates!");
-        //     // }
-        // }
     }
 
     TEST(BackerTests, FilterSubsetBackupRootTest) {
@@ -156,25 +228,35 @@ namespace backer {
         auto dirGroupSet = DirGroupSet();
         auto pairs = dirGroupSet.filterSubsetDirs(flatList, false);
 
-        bool backupAIsSubsetOfB = false;
-        bool backupBIsSubsetOfA = false;
-        for (const auto& pair : pairs) {
-            auto candidate = pair.first.lock();
-            auto keeper = pair.second.lock();
-            if (!candidate || !keeper) {
-                continue;
-            }
+        auto pairPaths = subsetPairPaths(pairs);
+        EXPECT_TRUE(pairPaths.count({"backup-A", "backup-B"}));
+        EXPECT_FALSE(pairPaths.count({"backup-B", "backup-A"}));
+        EXPECT_FALSE(pairPaths.count({"backup-A/docs", "backup-A"}));
+    }
 
-            if (candidate->relativePath == "backup-A" && keeper->relativePath == "backup-B") {
-                backupAIsSubsetOfB = true;
-            }
-            if (candidate->relativePath == "backup-B" && keeper->relativePath == "backup-A") {
-                backupBIsSubsetOfA = true;
-            }
-        }
+    TEST(BackerTests, FilterSubsetTopLevelOnlyTest) {
+        auto path = katla::format("{}/{}", CMAKE_SOURCE_DIR, "tests/test-sets/backup-root-subset");
+        auto rootEntry = FileTree::create(path);
+        auto flatList = FileTree::flatten(rootEntry);
 
-        EXPECT_TRUE(backupAIsSubsetOfB);
-        EXPECT_FALSE(backupBIsSubsetOfA);
+        DirGroupSet dirGroupSet;
+        auto pairs = dirGroupSet.filterSubsetDirs(flatList, true);
+        auto pairPaths = subsetPairPaths(pairs);
+
+        ASSERT_EQ(pairPaths.size(), 1);
+        EXPECT_TRUE(pairPaths.count({"backup-A", "backup-B"}));
+    }
+
+    TEST(BackerTests, FilterSubsetDifferentRelativePathsTest) {
+        auto path = katla::format("{}/{}", CMAKE_SOURCE_DIR, "tests/test-sets/subset-different-paths");
+        auto rootEntry = FileTree::create(path);
+        auto flatList = FileTree::flatten(rootEntry);
+
+        DirGroupSet dirGroupSet;
+        auto pairs = dirGroupSet.filterSubsetDirs(flatList, false);
+        auto pairPaths = subsetPairPaths(pairs);
+
+        EXPECT_TRUE(pairPaths.count({"candidate", "keeper"}));
     }
 
     outcome::result<std::string> createTemporaryDir() {

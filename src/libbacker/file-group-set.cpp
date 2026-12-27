@@ -6,11 +6,60 @@
 #include "backer.h"
 #include "file-tree.h"
 
+#include <algorithm>
+#include <fstream>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <openssl/md5.h>
 
 namespace backer {
+
+    namespace {
+        bool filesHaveSameContent(const std::shared_ptr<FileSystemEntry>& first,
+                                  const std::shared_ptr<FileSystemEntry>& second)
+        {
+            std::ifstream firstStream(first->absolutePath, std::ios::binary);
+            std::ifstream secondStream(second->absolutePath, std::ios::binary);
+            if (!firstStream || !secondStream) {
+                throw std::runtime_error("Unable to open files for content comparison");
+            }
+
+            std::istreambuf_iterator<char> firstIt(firstStream);
+            std::istreambuf_iterator<char> secondIt(secondStream);
+            std::istreambuf_iterator<char> end;
+            return std::equal(firstIt, end, secondIt, end);
+        }
+
+        std::string findContentGroupKey(
+            const std::map<std::string, std::vector<std::shared_ptr<FileSystemEntry>>>& groups,
+            const std::string& baseKey,
+            const std::shared_ptr<FileSystemEntry>& file)
+        {
+            for (const auto& group : groups) {
+                if (group.first != baseKey &&
+                    group.first.rfind(baseKey + "-collision-", 0) != 0) {
+                    continue;
+                }
+                if (!group.second.empty() && filesHaveSameContent(group.second.front(), file)) {
+                    return group.first;
+                }
+            }
+            return {};
+        }
+
+        std::string collisionKey(const std::string& baseKey,
+                                 const std::map<std::string, std::vector<std::shared_ptr<FileSystemEntry>>>& groups)
+        {
+            size_t collision = 1;
+            while (true) {
+                auto key = katla::format("{}-collision-{}", baseKey, collision++);
+                if (groups.find(key) == groups.end()) {
+                    return key;
+                }
+            }
+        }
+    }
 
     FileGroupSet::FileGroupSet() {
     }
@@ -87,9 +136,14 @@ namespace backer {
                     file->hash = Backer::sha256(file->absolutePath);
                 }
                 
-                std::string newKey = katla::format("{}-{}", pair.first, backer::Backer::formatHash(file->hash.value()));
-                if (groupDuplicateFiles.find(newKey) == groupDuplicateFiles.end()) {
-                    groupDuplicateFiles[newKey] = {};
+                auto baseKey = katla::format("{}-{}", pair.first, backer::Backer::formatHash(file->hash.value()));
+                auto newKey = findContentGroupKey(groupDuplicateFiles, baseKey, file);
+                if (newKey.empty()) {
+                    if (groupDuplicateFiles.find(baseKey) == groupDuplicateFiles.end()) {
+                        newKey = baseKey;
+                    } else {
+                        newKey = collisionKey(baseKey, groupDuplicateFiles);
+                    }
                 }
                 groupDuplicateFiles[newKey].push_back(file);
             }

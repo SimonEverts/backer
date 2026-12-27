@@ -160,6 +160,8 @@ The fixture shall provide:
 - `src1/diff1` and `src2/diff2`, which have the same size but different
   content.
 - `src1/dup` and `src2/dup`, which have the same name, size, and content.
+- `src1/same` and `src2/same`, which have the same name and size but
+  different content.
 
 This fixture supports name/size grouping followed by content hashing.
 
@@ -179,7 +181,8 @@ TODO: create the dataset on the fly instead of checking it into git.
 
 ### DS-DIR-02: `equal dir pair`
 
-Equal-directory pairs is a supported result. Currently returning both directions.
+Equal-directory pairs are supported by duplicate directory grouping.
+They shall not be returned as strict subset pairs.
 
 ### DS-TOP-01: `duplicate-top-dirs`
 
@@ -204,6 +207,16 @@ The current fixture has two independent roots:
 - `subset-B`
 
 Both roots contain the same directory structure and content.
+
+### DS-SUB-02: `subset-different-paths`
+
+The fixture shall provide:
+
+- `candidate/file.txt`
+- `keeper/nested/file.txt`
+
+Both files shall have identical content. The fixture supports subset
+comparison when the matching files occur at different relative paths.
 
 ### DS-SUB-03: Equal structures in the two roots
 
