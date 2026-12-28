@@ -18,6 +18,9 @@ namespace backer {
     }
 
     std::shared_ptr<FileSystemEntry> FileTree::create(std::string path, const std::set<std::string>& excludedDirNames) {
+        if (!fs::is_directory(path)) {
+            throw std::runtime_error(katla::format("Not a directory: {}", path));
+        }
         return fileSystemEntryFromDir(fs::directory_entry(fs::path(path)), path, {}, excludedDirNames);
     }
 

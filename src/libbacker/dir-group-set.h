@@ -41,6 +41,9 @@ public:
     std::vector<std::pair<std::weak_ptr<FileSystemEntry>, std::weak_ptr<FileSystemEntry>>>
     filterSubsetDirs(const std::vector<std::shared_ptr<backer::FileSystemEntry>>& flattenedList, bool onlyTopDirs);
 
+    // Groups with at least two directories, largest directories first
+    std::vector<std::vector<std::shared_ptr<FileSystemEntry>>> duplicateGroups() const;
+
 private:
     std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>
     listAndGroupDuplicateDirs(const std::vector<std::shared_ptr<backer::FileSystemEntry>>& flattenedList, bool onlyTopDirs);

@@ -296,4 +296,22 @@ namespace backer {
         }
     }
 
+    std::vector<std::vector<std::shared_ptr<FileSystemEntry>>> DirGroupSet::duplicateGroups() const
+    {
+        std::vector<std::vector<std::shared_ptr<FileSystemEntry>>> result;
+        for (const auto& group : m_fileMap) {
+            if (group.second.size() > 1) {
+                result.push_back(group.second);
+            }
+        }
+
+        std::sort(result.begin(), result.end(), [](const auto& a, const auto& b) {
+            if (a.front()->size != b.front()->size) {
+                return a.front()->size > b.front()->size;
+            }
+            return a.front()->relativePath < b.front()->relativePath;
+        });
+        return result;
+    }
+
 } // namespace backer

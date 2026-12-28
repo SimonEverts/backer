@@ -19,7 +19,7 @@ namespace backer {
         katla::PosixFile file;
         auto openResult = file.open(path, katla::PosixFile::OpenFlags::ReadOnly);
         if (!openResult) {
-            throw new std::runtime_error("Failed opening file for reading md5!");
+            throw std::runtime_error(katla::format("Failed opening file: {} ({})", path, openResult.error().message()));
         }
 
         constexpr int readBufferSize = 32768;
@@ -32,7 +32,7 @@ namespace backer {
 
         auto fileSizeResult = file.size();
         if (!fileSizeResult) {
-            throw std::runtime_error("Failed reading file size!");
+            throw std::runtime_error(katla::format("Failed reading file size: {}", path));
         }
 
         int nrOfIter = (fileSizeResult.value() / readBufferSize) + 1;
@@ -41,7 +41,7 @@ namespace backer {
             auto readResult = file.read(readSpan);
 
             if (!readResult) {
-                throw std::runtime_error("Failed reading file!");
+                throw std::runtime_error(katla::format("Failed reading file: {}", path));
             }
 
             SHA256_Update(&ctx, reinterpret_cast<const unsigned char *>(readBuffer.data()), readResult.value());
@@ -57,7 +57,7 @@ namespace backer {
 
         SHA256_CTX ctx;
         if (!SHA256_Init(&ctx)) {
-            throw new std::runtime_error("Failed initiaizing md5 context!");
+            throw std::runtime_error("Failed initiaizing md5 context!");
         }
 
         for (auto& hash : hashes) {
@@ -74,7 +74,7 @@ namespace backer {
 
         SHA256_CTX ctx;
         if (!SHA256_Init(&ctx)) {
-            throw new std::runtime_error("Failed initiaizing md5 context!");
+            throw std::runtime_error("Failed initiaizing md5 context!");
         }
 
         SHA256_Update(&ctx, reinterpret_cast<const unsigned char *>(string.data()), string.size());

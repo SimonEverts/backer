@@ -660,4 +660,36 @@ namespace backer {
         EXPECT_EQ(groups, (DirGroups{
             {"A", "B"}, {"A/copy-1", "A/copy-2", "B/copy-1", "B/copy-2"}}));
     }
+
+    TEST_F(FileIndexTests, DuplicateGroupsAreSortedOnSizeTest) {
+        write("small-1/a", "x");
+        write("small-2/a", "x");
+        write("large-1/b", "a lot more content");
+        write("large-2/b", "a lot more content");
+
+        std::vector<std::vector<std::string>> paths;
+        for (const auto& group : DirGroupSet::createFromPath(m_source.string(), true).duplicateGroups()) {
+            paths.emplace_back();
+            for (const auto& entry : group) {
+                paths.back().push_back(entry->relativePath);
+            }
+        }
+
+        EXPECT_EQ(paths, (std::vector<std::vector<std::string>>{{"large-1", "large-2"}, {"small-1", "small-2"}}));
+    }
+
+    TEST_F(FileIndexTests, ScanningMissingDirectoryFailsTest) {
+        EXPECT_THROW(FileTree::create((m_source / "missing").string()), std::runtime_error);
+        EXPECT_THROW(FileTree::create((m_source / "changing").string()), std::runtime_error);
+    }
+
+    TEST_F(FileIndexTests, UnreadableFileIsNamedInErrorTest) {
+        auto path = (m_source / "missing").string();
+        try {
+            Backer::sha256(path);
+            FAIL() << "Expected an exception";
+        } catch (const std::runtime_error& ex) {
+            EXPECT_NE(std::string(ex.what()).find(path), std::string::npos) << ex.what();
+        }
+    }
 }
