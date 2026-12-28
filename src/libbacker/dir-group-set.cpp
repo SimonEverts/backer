@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <memory>
 #include <openssl/md5.h>
+#include <optional>
 #include <set>
 #include <unistd.h>
 
@@ -228,6 +229,16 @@ namespace backer {
             groupDirectories[key].push_back(entry);
         }
 
+        // A directory with all its files in a single sub-directory has the same hash as that
+        // sub-directory. They are not copies of each other, so only keep the outermost one.
+        for (auto& group : groupDirectories) {
+            auto& entries = group.second;
+            entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& entry) {
+                auto parent = entry->parent.has_value() ? entry->parent->lock() : nullptr;
+                return parent && parent->hash == entry->hash;
+            }), entries.end());
+        }
+
         if (onlyTopDirs) {
             removeSubdirMatchesWithDuplicateParents(groupDirectories);
         }
@@ -246,71 +257,42 @@ namespace backer {
 
     void DirGroupSet::removeSubdirMatchesWithDuplicateParents(std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>>& groupDirectories)
     {
-        // This mode deliberately suppresses subdirectory matches covered by
-        // duplicate parent directories. It is separate from selecting only
-        // directories that are immediate children of the scanned root.
-        for(auto& flatIt : groupDirectories) {
-            auto& childList = flatIt.second;
-            
-            if (childList.size() < 2) {
-                continue;
-            }
-
-            std::vector<std::shared_ptr<FileSystemEntry>> removeList;
-            for(auto& dubIt : childList) {
-                if (!dubIt->parent.has_value()) {
-                    continue;
-                }
-
-                auto parent = dubIt->parent->lock();
+        // This mode deliberately suppresses subdirectory matches that follow from
+        // their parent directories being duplicates. It is separate from selecting
+        // only directories that are immediate children of the scanned root.
+        auto followsFromParents = [&groupDirectories](const std::vector<std::shared_ptr<FileSystemEntry>>& group) {
+            std::set<std::shared_ptr<FileSystemEntry>> parents;
+            std::optional<std::vector<std::byte>> parentHash;
+            for (const auto& entry : group) {
+                auto parent = entry->parent.has_value() ? entry->parent->lock() : nullptr;
                 if (!parent || !parent->hash.has_value()) {
-                    continue;
+                    return false;
                 }
-
-                auto parentHash = backer::Backer::formatHash(parent->hash.value());
-                auto key = katla::format("dir-{}", parentHash);
-
-                auto findIt = groupDirectories.find(key);
-                if (findIt == groupDirectories.end() || findIt->second.size() < 2) {
-                    continue;
+                if (!parentHash.has_value()) {
+                    parentHash = parent->hash;
                 }
-
-                removeList.push_back(dubIt);
+                // Two matches in one parent, or parents that do not match each other
+                if (!parents.insert(parent).second || parent->hash != parentHash) {
+                    return false;
+                }
             }
 
-            for (auto& removeIt : removeList) {
-                auto childIt = std::begin(childList);
-                while (childIt != std::end(childList)) {
-                    auto& parentOpt = (*childIt)->parent;
-                    if (!parentOpt.has_value()) {
-                        ++childIt;
-                        continue;
-                    }
-                    auto parent = parentOpt.value().lock();
-                    if (!parent || !parent->hash.has_value() ||
-                        !(*childIt)->hash.has_value() || !removeIt->hash.has_value()) {
-                        ++childIt;
-                        continue;
-                    }
+            auto parentKey = katla::format("dir-{}", Backer::formatHash(parentHash.value()));
+            auto parentGroup = groupDirectories.find(parentKey);
+            return parentGroup != groupDirectories.end() && parentGroup->second.size() > 1;
+        };
 
-                    auto childHash = backer::Backer::formatHash((*childIt)->hash.value());
-                    auto parentHash = backer::Backer::formatHash(parent->hash.value());
-                    
-                    auto removeHash = backer::Backer::formatHash(removeIt->hash.value());
-                    auto removeParent = removeIt->parent ? removeIt->parent->lock() : std::shared_ptr<FileSystemEntry>{};
-                    if (!removeParent || !removeParent->hash.has_value()) {
-                        ++childIt;
-                        continue;
-                    }
-                    auto removeParentHash = backer::Backer::formatHash(removeParent->hash.value());
-
-                    if (parentHash == removeParentHash && childHash == removeHash) {
-                        childIt = childList.erase(childIt);
-                    } else {
-                        ++childIt;
-                    }
-                }                    
+        // Determine what to remove before removing anything, because a removed group
+        // still has to suppress the directories inside it.
+        std::vector<std::string> removeKeys;
+        for (const auto& group : groupDirectories) {
+            if (group.second.size() > 1 && followsFromParents(group.second)) {
+                removeKeys.push_back(group.first);
             }
+        }
+
+        for (const auto& key : removeKeys) {
+            groupDirectories.erase(key);
         }
     }
 

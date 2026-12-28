@@ -48,7 +48,12 @@ public:
     static void fillDataFromIndex(FileSystemEntry& entry, const std::vector<FileSystemEntry>& index);
     static void recursiveHash(FileSystemEntry& entry);
 
+    // Fingerprint of a directory, based on the names and contents of all files in it, at
+    // any depth. The names and nesting of its sub-directories do not count.
+    static std::vector<std::byte> hashDirectory(const FileSystemEntry& entry);
+
 private:
+    static void collectFileKeys(const FileSystemEntry& entry, std::vector<std::vector<std::byte>>& keys);
     static void flattenChild(const FileSystemEntry& entry, std::vector<std::shared_ptr<backer::FileSystemEntry>>& list);
     static void fillDataFromIndexRecursive(FileSystemEntry& entry, const std::map<std::string, FileSystemEntry>& index);
 };

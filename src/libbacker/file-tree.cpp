@@ -179,27 +179,50 @@ namespace backer {
             return;
         }
 
-        std::vector<std::vector<std::byte>> dirHashes;
         if (entry.children.has_value()) {
-
-            // order of children is important, must be sorted
-            std::map<std::string, std::shared_ptr<FileSystemEntry>> sortedChildren;
-            for(auto& childEntry : entry.children.value()) {
-                sortedChildren[childEntry->relativePath] = childEntry;
-            }
-
-            for(auto& childEntry : sortedChildren) {
-                recursiveHash(*childEntry.second);
-
-                if (childEntry.second->hash.has_value() && childEntry.second->hash.value().size()) {
-                    dirHashes.push_back(childEntry.second->hash.value());
-                }
+            for (auto& childEntry : entry.children.value()) {
+                recursiveHash(*childEntry);
             }
         }
 
         // also calculate empty hash for empty dirs
         if (!entry.hash.has_value()) {
-            entry.hash = backer::Backer::sha256(dirHashes);
+            entry.hash = hashDirectory(entry);
+        }
+    }
+
+    std::vector<std::byte> FileTree::hashDirectory(const FileSystemEntry& entry)
+    {
+        std::vector<std::vector<std::byte>> fileKeys;
+        collectFileKeys(entry, fileKeys);
+
+        // Sort, otherwise the names and nesting of directories influence the result
+        std::sort(fileKeys.begin(), fileKeys.end());
+        return Backer::sha256(fileKeys);
+    }
+
+    void FileTree::collectFileKeys(const FileSystemEntry& entry, std::vector<std::vector<std::byte>>& keys)
+    {
+        if (!entry.children.has_value()) {
+            return;
+        }
+
+        for (const auto& child : entry.children.value()) {
+            if (child->type == FileSystemEntryType::Dir) {
+                collectFileKeys(*child, keys);
+                continue;
+            }
+
+            // If a file is unique based on name and size it doesn't have a hash, use those instead
+            auto contentHash = child->hash.has_value() && !child->hash->empty()
+                ? child->hash.value()
+                : Backer::sha256FromString(katla::format("{}-{}", child->name, child->size));
+
+            // The name ends with a zero byte and the hash has a fixed size, so keys can't be confused
+            auto name = reinterpret_cast<const std::byte*>(child->name.c_str());
+            std::vector<std::byte> key(name, name + child->name.size() + 1);
+            key.insert(key.end(), contentHash.begin(), contentHash.end());
+            keys.push_back(std::move(key));
         }
     }
 

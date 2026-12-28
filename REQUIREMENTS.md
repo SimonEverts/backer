@@ -85,11 +85,12 @@ message to recreate it.
 
 ### UT-DIR-01: Hash directories recursively
 
-Directory hashing shall include the hashes of all child entries in a stable
-order.
+The directory hash shall be derived from the names and contents of all files in
+the directory, at any depth.
 
-The directory hash shall be derived from the complete directory structure,
-not only the directory name.
+The names and nesting of sub-directories shall not influence the hash, neither
+directly nor through the order of the entries. Whether two directories match shall not depend
+on whether an index is used.
 
 ### UT-DIR-02: Group directories by hash
 
@@ -106,11 +107,20 @@ The `GroupPotentialDuplicateDirTest` requires exactly four groups:
 The test also requires the duplicate directory group to contain exactly two
 entries.
 
+A directory shall not be reported as a duplicate of its own sub-directory, which
+has the same hash when it contains all the files. Only the outermost directory
+shall be kept in that case.
+
 ### UT-DIR-03: Top-level-only directory mode
 
 The `GroupDuplicateTopDirTest` requires `onlyTopDirs=true` to produce exactly
-6 groups. Only the `dup1`/`dup2` top-level group shall contain two entries;
-every other group shall contain one entry.
+6 groups. One contains `dup1` and `dup2`, and one contains `diff1/diff-sub` and
+the `dup-sub` directories. Every other group shall contain one entry.
+
+A group of duplicate directories shall only be hidden when it follows from their
+parent directories being duplicates of each other, at any depth. A group with
+another copy elsewhere shall be shown completely. The result shall not depend on
+the order in which directories are processed.
 
 ### UT-SUB-01: Find strict subset directories
 
@@ -160,7 +170,7 @@ directory grouping. A strict subset result is only valid when the candidate
 contains fewer files than the keeper.
 
 Directories that contain the same files in a different layout are not strict
-subsets either. Returning them would report both directions, marking both
+subsets either, but duplicates when the file names are the same as well. Returning them would report both directions, marking both
 backups as removable.
 
 This requirement conflicts with the current `DS-DIR-02` note that equal

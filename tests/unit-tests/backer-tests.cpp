@@ -44,6 +44,21 @@ namespace backer {
         return result;
     }
 
+    using DirGroups = std::set<std::set<std::string>>;
+
+    DirGroups groupPaths(const std::map<std::string, std::vector<std::shared_ptr<FileSystemEntry>>>& groups)
+    {
+        DirGroups result;
+        for (const auto& group : groups) {
+            std::set<std::string> paths;
+            for (const auto& entry : group.second) {
+                paths.insert(entry->relativePath);
+            }
+            result.insert(paths);
+        }
+        return result;
+    }
+
 /*
 - duplicate file test
 - different file test
@@ -153,16 +168,7 @@ namespace backer {
         // }
 
         ASSERT_TRUE(fileMap.size() == 4) << "Expected 4 groups";
-
-        // current
-        ASSERT_TRUE(fileMap["dir-AA8A6830280994B8B29C78DB5F16F2417AF3AD05D85CE9712E6D7DAF3E74C3F0"].size() == 1);
-
-        // diff 1 & 2
-        ASSERT_TRUE(fileMap["dir-027D4AECC67114E5C298B36A445C1EE0DB0C9807B3223807A30E55A6172AA9B4"].size() == 1);
-        ASSERT_TRUE(fileMap["dir-72ABD979B90E1D41ED223F4290F2EBF378DE3B369AC36520AF47DE955D0001FA"].size() == 1);
-
-        // dup
-        ASSERT_TRUE(fileMap["dir-6CF5EC50A829E050A6C996D426C6E5FC909794B517B5F588FBE7346447789D94"].size() == 2);
+        EXPECT_EQ(groupPaths(fileMap), (DirGroups{{"."}, {"diff1"}, {"diff2"}, {"dup1", "dup2"}}));
 
         // empty
         // TODO: generate dir as it is not stored in git repository
@@ -180,18 +186,12 @@ namespace backer {
         //     }
         // }
 
-        // Don't include the dup1/2/dup-sub dirs as they are not top level dirs
+        // The dup1/2/dup-sub dirs are only included because diff1/diff-sub is another copy of them
         ASSERT_TRUE(fileMap.size() == 6) << katla::format("Expected 6 groups instead of {}", fileMap.size());
 
-        auto duplicateGroup = fileMap.find("dir-DC9AA83DDDF9368E758275ECFCC6839DD5AB0DC8471F14360CAF89FA542F3827");
-        ASSERT_NE(duplicateGroup, fileMap.end()) << "Duplicate dir not found!";
-        EXPECT_EQ(duplicateGroup->second.size(), 2);
-
-        for (const auto& group : fileMap) {
-            if (group.first != duplicateGroup->first) {
-                EXPECT_EQ(group.second.size(), 1) << "Found false positive duplicate";
-            }
-        }
+        EXPECT_EQ(groupPaths(fileMap), (DirGroups{
+            {"."}, {"diff1"}, {"diff2"}, {"diff2/diff-sub"}, {"dup1", "dup2"},
+            {"diff1/diff-sub", "dup1/dup-sub", "dup2/dup-sub"}}));
     }
 
     TEST(BackerTests, FilterSubsetDirTest) {
@@ -507,5 +507,157 @@ namespace backer {
         ASSERT_TRUE(database.close());
 
         EXPECT_THROW(readIndex(), std::runtime_error);
+    }
+
+    // Creates the given files (relative path -> content) in a temporary directory and
+    // returns the paths of each group of duplicate directories that is found in it.
+    // With hashAllFiles the files are hashed first, as when an index is used.
+    DirGroups
+    findDuplicateDirs(const std::map<std::string, std::string>& files, bool onlyTopDirs, bool hashAllFiles)
+    {
+        namespace fs = std::filesystem;
+
+        fs::path temporaryDir = createTemporaryDir().value();
+        for (const auto& file : files) {
+            auto path = temporaryDir / file.first;
+            fs::create_directories(path.parent_path());
+            std::ofstream(path) << file.second;
+        }
+
+        auto tree = FileTree::create(temporaryDir.string());
+        if (hashAllFiles) {
+            FileTree::recursiveHash(*tree);
+        }
+        auto groupSet = DirGroupSet::createFromFlattenedList(FileTree::flatten(tree), onlyTopDirs);
+        fs::remove_all(temporaryDir);
+
+        DirGroups result;
+        for (const auto& paths : groupPaths(groupSet.fileMap())) {
+            if (paths.size() > 1) {
+                result.insert(paths);
+            }
+        }
+        return result;
+    }
+
+    TEST(BackerTests, TopLevelOnlyHidesAllNestedDuplicatesTest) {
+        // The result used to depend on the order of the hashes, so try different contents
+        for (int i = 0; i < 20; i++) {
+            auto content = std::to_string(i);
+            auto groups = findDuplicateDirs({
+                {"backup-A/one/two/three/file", content},
+                {"backup-B/one/two/three/file", content},
+            }, true, false);
+
+            EXPECT_EQ(groups, (DirGroups{{"backup-A", "backup-B"}})) << "content: " << content;
+        }
+    }
+
+    class DuplicateDirTests : public ::testing::TestWithParam<bool> {};
+    INSTANTIATE_TEST_SUITE_P(HashAllFiles, DuplicateDirTests, ::testing::Bool());
+
+    TEST_P(DuplicateDirTests, RenamedFileIsNotDuplicateTest) {
+        auto groups = findDuplicateDirs({
+            {"backup-A/holiday", "content"},
+            {"backup-B/IMG_0042", "content"},
+        }, false, GetParam());
+
+        EXPECT_TRUE(groups.empty());
+    }
+
+    TEST_P(DuplicateDirTests, FolderNamesAreIgnoredTest) {
+        // The renamed folders also sort in a different order
+        auto groups = findDuplicateDirs({
+            {"backup-A/1/first", "first"},
+            {"backup-A/2/second", "second"},
+            {"backup-B/x/second", "second"},
+            {"backup-B/y/first", "first"},
+        }, true, GetParam());
+
+        EXPECT_EQ(groups, (DirGroups{{"backup-A", "backup-B"}}));
+    }
+
+    TEST_P(DuplicateDirTests, NestingIsIgnoredTest) {
+        auto groups = findDuplicateDirs({
+            {"backup-A/file", "content"},
+            {"backup-A/docs/other", "other"},
+            {"backup-B/sub/deeper/file", "content"},
+            {"backup-B/other", "other"},
+        }, false, GetParam());
+
+        EXPECT_EQ(groups, (DirGroups{{"backup-A", "backup-B"}}));
+    }
+
+    TEST_P(DuplicateDirTests, DirectoryIsNotDuplicateOfItsOwnSubdirectoryTest) {
+        // All these directories contain exactly the same files
+        EXPECT_TRUE(findDuplicateDirs({{"backup-A/one/two/file", "content"}}, false, GetParam()).empty());
+
+        auto groups = findDuplicateDirs({
+            {"backup-A/one/two/file", "content"},
+            {"backup-B/file", "content"},
+        }, false, GetParam());
+        EXPECT_EQ(groups, (DirGroups{{"backup-A", "backup-B"}}));
+    }
+
+    TEST_P(DuplicateDirTests, DuplicatesInsideSingleSubdirectoryAreFoundTest) {
+        // "only" has the same files as "backup", which must not hide what is inside
+        auto groups = findDuplicateDirs({
+            {"backup/only/copy-1/file", "content"},
+            {"backup/only/copy-2/file", "content"},
+        }, true, GetParam());
+
+        EXPECT_EQ(groups, (DirGroups{{"backup/only/copy-1", "backup/only/copy-2"}}));
+    }
+
+    TEST_P(DuplicateDirTests, ExtraCopyIsNotDuplicateTest) {
+        auto groups = findDuplicateDirs({
+            {"backup-A/file", "content"},
+            {"backup-B/file", "content"},
+            {"backup-B/sub/file", "content"},
+        }, true, GetParam());
+
+        for (const auto& group : groups) {
+            EXPECT_FALSE(group.count("backup-A") && group.count("backup-B"));
+        }
+    }
+
+    TEST_P(DuplicateDirTests, TopLevelOnlyShowsCopyOutsideDuplicateParentsTest) {
+        std::map<std::string, std::string> files = {
+            {"backup-A/notes", "notes"},
+            {"backup-A/photos/image", "image"},
+            {"backup-B/notes", "notes"},
+            {"backup-B/photos/image", "image"},
+            {"other/unrelated", "unrelated"},
+        };
+        EXPECT_EQ(findDuplicateDirs(files, true, GetParam()), (DirGroups{{"backup-A", "backup-B"}}));
+
+        // This copy is not covered by backup-A and backup-B being duplicates
+        files["other/copy/image"] = "image";
+        EXPECT_EQ(findDuplicateDirs(files, true, GetParam()), (DirGroups{
+            {"backup-A", "backup-B"},
+            {"backup-A/photos", "backup-B/photos", "other/copy"}}));
+    }
+
+    TEST_P(DuplicateDirTests, TopLevelOnlyShowsMatchBetweenDifferentDuplicatesTest) {
+        // Neither pair shows that all four contain the same photos
+        auto groups = findDuplicateDirs({
+            {"A/notes", "notes"}, {"A/photos/image", "image"},
+            {"B/notes", "notes"}, {"B/photos/image", "image"},
+            {"C/music", "music"}, {"C/photos/image", "image"},
+            {"D/music", "music"}, {"D/photos/image", "image"},
+        }, true, GetParam());
+
+        EXPECT_EQ(groups, (DirGroups{
+            {"A", "B"}, {"C", "D"}, {"A/photos", "B/photos", "C/photos", "D/photos"}}));
+    }
+
+    TEST_P(DuplicateDirTests, TopLevelOnlyShowsCopiesInsideOneParentTest) {
+        auto groups = findDuplicateDirs({
+            {"A/copy-1/image", "image"}, {"A/copy-2/image", "image"},
+            {"B/copy-1/image", "image"}, {"B/copy-2/image", "image"},
+        }, true, GetParam());
+
+        EXPECT_EQ(groups, (DirGroups{
+            {"A", "B"}, {"A/copy-1", "A/copy-2", "B/copy-1", "B/copy-2"}}));
     }
 }
