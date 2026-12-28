@@ -61,7 +61,6 @@ namespace backer {
         auto queryResult = m_database.exec("SELECT relativePath, isDir, sha256, size, modificationTime FROM fileIndex;");
         if (queryResult.has_error()) {
             auto description = queryResult.error().description();
-            m_database.close();
             throw std::runtime_error(katla::format(
                 "Failed reading file-index: {}. It may be made by an older version, recreate it with create-file-index.",
                 description));
