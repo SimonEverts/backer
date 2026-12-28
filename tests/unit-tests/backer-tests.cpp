@@ -20,6 +20,7 @@
 
 #include "katla/core/core.h"
 #include "libbacker/backer.h"
+#include "libbacker/file-index-database.h"
 #include "libbacker/file-tree.h"
 
 #include <set>
@@ -406,5 +407,105 @@ namespace backer {
         EXPECT_EQ(paths, (std::set<std::string>{".", ".github", "nested"}));
         EXPECT_NE(output.find((temporaryDir / ".git").string() + "\n"), std::string::npos);
         EXPECT_NE(output.find((temporaryDir / "nested/.git").string() + "\n"), std::string::npos);
+    }
+
+    class FileIndexTests : public ::testing::Test {
+    protected:
+        void SetUp() override
+        {
+            m_dir = createTemporaryDir().value();
+            m_source = m_dir / "source";
+            m_indexPath = (m_dir / "index.sqlite").string();
+            write("changing", "old1");
+            write("sub/stable", "stable");
+        }
+
+        void TearDown() override { std::filesystem::remove_all(m_dir); }
+
+        void write(const std::string& relativePath, const std::string& content)
+        {
+            auto path = m_source / relativePath;
+            std::filesystem::create_directories(path.parent_path());
+            std::ofstream(path) << content;
+        }
+
+        void createIndex() { FileIndexDatabase::create(m_indexPath, m_source.string()); }
+
+        std::vector<FileSystemEntry> readIndex() { return FileIndexDatabase::open(m_indexPath).getFileIndex(); }
+
+        std::shared_ptr<FileSystemEntry> scan(const std::vector<FileSystemEntry>& index)
+        {
+            auto tree = FileTree::create(m_source.string());
+            FileTree::fillDataFromIndex(*tree, index);
+            FileTree::recursiveHash(*tree);
+            return tree;
+        }
+
+        std::filesystem::path m_dir;
+        std::filesystem::path m_source;
+        std::string m_indexPath;
+    };
+
+    TEST_F(FileIndexTests, ChangedFileIsRehashedTest) {
+        createIndex();
+
+        // Same size, so only the modification time gives the change away
+        write("changing", "new2");
+        auto path = m_source / "changing";
+        std::filesystem::last_write_time(path, std::filesystem::last_write_time(path) + std::chrono::seconds(1));
+
+        EXPECT_EQ(scan(readIndex())->hash, scan({})->hash);
+    }
+
+    TEST_F(FileIndexTests, ChangedSizeIsRehashedTest) {
+        createIndex();
+
+        auto path = m_source / "changing";
+        auto time = std::filesystem::last_write_time(path);
+        write("changing", "longer content");
+        std::filesystem::last_write_time(path, time);
+
+        EXPECT_EQ(scan(readIndex())->hash, scan({})->hash);
+    }
+
+    TEST_F(FileIndexTests, AddedFileChangesDirectoryHashTest) {
+        createIndex();
+        write("sub/added", "added");
+
+        EXPECT_EQ(scan(readIndex())->hash, scan({})->hash);
+    }
+
+    TEST_F(FileIndexTests, UnchangedFileUsesHashFromIndexTest) {
+        createIndex();
+
+        // A recognizable hash shows that the file itself was not read again
+        std::vector<std::byte> markedHash(32, std::byte{0x42});
+        auto index = readIndex();
+        for (auto& entry : index) {
+            if (entry.relativePath == "changing") {
+                entry.hash = markedHash;
+            }
+        }
+
+        EXPECT_EQ(scan(index)->children->front()->hash, markedHash);
+    }
+
+    TEST_F(FileIndexTests, IndexOfEmptyDirectoryIsEmptyTest) {
+        std::filesystem::remove_all(m_source);
+        std::filesystem::create_directories(m_source);
+        createIndex();
+
+        EXPECT_TRUE(readIndex().empty());
+    }
+
+    TEST_F(FileIndexTests, IndexWithoutModificationTimesIsRefusedTest) {
+        katla::SqliteDatabase database;
+        ASSERT_TRUE(database.create(m_indexPath));
+        ASSERT_TRUE(database.open(m_indexPath));
+        ASSERT_TRUE(database.exec("CREATE TABLE fileIndex (id INTEGER PRIMARY KEY, relativePath TEXT, isDir INTEGER, sha256 TEXT, size INTEGER);"));
+        ASSERT_TRUE(database.exec("INSERT INTO fileIndex (relativePath, isDir, sha256, size) VALUES ('changing', 0, '42', 4);"));
+        ASSERT_TRUE(database.close());
+
+        EXPECT_THROW(readIndex(), std::runtime_error);
     }
 }

@@ -64,6 +64,7 @@ namespace backer {
 
         fileData->absolutePath = absolutePathResult.value();
         fileData->size = entry.file_size();
+        fileData->modificationTime = entry.last_write_time().time_since_epoch().count();
         fileData->type = FileSystemEntryType::File;
 
         if (parent.has_value()) {
@@ -139,8 +140,6 @@ namespace backer {
 
     void FileTree::fillDataFromIndex(FileSystemEntry& entry, const std::vector<FileSystemEntry>& index)
     {
-        auto basePath = entry.absolutePath;
-
         // convert index to a map using relativePath
         std::map<std::string, FileSystemEntry> indexMap;
         for(const auto& it : index) {
@@ -152,13 +151,14 @@ namespace backer {
 
     void FileTree::fillDataFromIndexRecursive(FileSystemEntry& entry, const std::map<std::string, FileSystemEntry>& index)
     {
-        auto findIt = index.find(entry.relativePath);
-        if (findIt != index.end()) {
-            entry.hash = findIt->second.hash;
-            entry.size = findIt->second.size;
-        }
-
-        if (entry.type == FileSystemEntryType::File) {   
+        if (entry.type == FileSystemEntryType::File) {
+            auto findIt = index.find(entry.relativePath);
+            if (findIt != index.end() &&
+                findIt->second.type == FileSystemEntryType::File &&
+                findIt->second.size == entry.size &&
+                findIt->second.modificationTime == entry.modificationTime) {
+                entry.hash = findIt->second.hash;
+            }
             return;
         }
 

@@ -55,9 +55,18 @@ namespace backer {
 
     std::vector<FileSystemEntry> FileIndexDatabase::getFileIndex() {
 
-        auto queryResult = m_database.exec( "SELECT * FROM fileIndex;");
+        auto queryResult = m_database.exec("SELECT relativePath, isDir, sha256, size, modificationTime FROM fileIndex;");
         if (queryResult.has_error()) {
-            katla::printError("{}: {}", queryResult.error().message(), queryResult.error().description());
+            auto description = queryResult.error().description();
+            m_database.close();
+            throw std::runtime_error(katla::format(
+                "Failed reading file-index: {}. It may be made by an older version, recreate it with create-file-index.",
+                description));
+        }
+
+        // No table data is returned when there are no rows
+        if (!queryResult.value().queryResult.has_value()) {
+            m_database.close();
             return {};
         }
 
@@ -83,6 +92,10 @@ namespace backer {
 
                 if (columnNames[c] == "size") {
                     entry.size = stol (data[r+c]);
+                }
+
+                if (columnNames[c] == "modificationTime") {
+                    entry.modificationTime = std::stoll(data[r+c]);
                 }
 
                 if (columnNames[c] == "isDir") {
@@ -113,7 +126,7 @@ namespace backer {
             return;
         }
 
-        std::string sqlCreateTableQuery = katla::format("CREATE TABLE IF NOT EXISTS fileIndex (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, relativePath TEXT, isDir INTEGER, sha256 TEXT, size INTEGER);");
+        std::string sqlCreateTableQuery = katla::format("CREATE TABLE IF NOT EXISTS fileIndex (id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT, relativePath TEXT, isDir INTEGER, sha256 TEXT, size INTEGER, modificationTime INTEGER);");
         auto createTableQueryResult = m_database.exec(sqlCreateTableQuery);
         if (!createTableQueryResult) {
             katla::printError("Creating table failed!: {}", createTableQueryResult.error().message());
@@ -145,7 +158,8 @@ namespace backer {
                         {"relativePath", entry->relativePath},
                         {"isDir", entry->type == backer::FileSystemEntryType::Dir ? "1" : "0"},
                         {"sha256", Backer::formatHash(entry->hash.value())},
-                        {"size", katla::format("{}", entry->size)}};
+                        {"size", katla::format("{}", entry->size)},
+                        {"modificationTime", katla::format("{}", entry->modificationTime)}};
 
                 auto insertQueryResult = m_database.insert("fileIndex", values);
                 if (!insertQueryResult) {

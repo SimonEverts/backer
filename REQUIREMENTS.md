@@ -72,6 +72,17 @@ because a backup may hold data there that exists nowhere else.
 Directories shall only be skipped when their exact name is given with
 `--exclude`, at any depth. Every skipped directory shall be reported on stderr.
 
+### UT-INDEX-01: Do not trust outdated index entries
+
+The hash of a file in the index shall only be reused when both the size and the
+modification time of the file are unchanged. Directory hashes shall always be
+recalculated, so added and removed files are noticed.
+
+### UT-INDEX-02: Refuse an index without modification times
+
+Reading an index that does not contain modification times shall fail with a
+message to recreate it.
+
 ### UT-DIR-01: Hash directories recursively
 
 Directory hashing shall include the hashes of all child entries in a stable

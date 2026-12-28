@@ -43,6 +43,8 @@ public:
     static std::unique_ptr<backer::FileSystemEntry> fileSystemEntryFromFile(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent);
     static std::shared_ptr<backer::FileSystemEntry> fileSystemEntryFromDir(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent, const std::set<std::string>& excludedDirNames = {});
 
+    // Reuses the indexed hash of files that did not change since indexing. All other
+    // hashes, including those of directories, are left for recursiveHash to calculate.
     static void fillDataFromIndex(FileSystemEntry& entry, const std::vector<FileSystemEntry>& index);
     static void recursiveHash(FileSystemEntry& entry);
 

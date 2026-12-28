@@ -36,6 +36,8 @@ struct FileSystemEntry
     std::string relativePath;
     std::string absolutePath;
     uint64_t size { 0 };
+    // Only used to detect changes since indexing, 0 for directories
+    int64_t modificationTime { 0 };
     std::optional<std::vector<std::byte>> hash;
 
     FileSystemEntryType type {FileSystemEntryType::File};
