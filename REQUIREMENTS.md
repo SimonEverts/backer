@@ -62,6 +62,16 @@ The `GroupPotentialDuplicateFileTest` requires exactly three groups:
 - `diff2-6`: one file.
 - `dup-4-<sha256>`: two files.
 
+### UT-SCAN-01: Scan every directory by default
+
+A scan shall include all sub-directories, including `.git` and `node_modules`,
+because a backup may hold data there that exists nowhere else.
+
+### UT-SCAN-02: Exclude directories only on request
+
+Directories shall only be skipped when their exact name is given with
+`--exclude`, at any depth. Every skipped directory shall be reported on stderr.
+
 ### UT-DIR-01: Hash directories recursively
 
 Directory hashing shall include the hashes of all child entries in a stable
@@ -115,12 +125,14 @@ keeper shall be the directory that contains the candidate's files. This
 direction is required so the sorter can identify an old backup that may be
 removed while preserving a newer or more complete backup.
 
-### UT-SUB-03: Do not return ancestor targets
+### UT-SUB-03: Do not return ancestor or descendant targets
 
-A directory shall not be reported as a subset of one of its own ancestors.
+A directory shall not be reported as a subset of one of its own ancestors or
+descendants.
 
 This prevents a nested directory from being paired with a parent directory
-that merely contains it.
+that merely contains it, and a directory from being marked as removable in
+favour of a directory inside it.
 
 ### UT-SUB-04: Top-level-only subset mode
 
@@ -134,7 +146,11 @@ Two equal directories shall not be returned as strict subset pairs.
 
 Equal directories are duplicate backups and shall be handled by duplicate
 directory grouping. A strict subset result is only valid when the candidate
-contains fewer files than the keeper or otherwise differs from the keeper.
+contains fewer files than the keeper.
+
+Directories that contain the same files in a different layout are not strict
+subsets either. Returning them would report both directions, marking both
+backups as removable.
 
 This requirement conflicts with the current `DS-DIR-02` note that equal
 directory pairs are supported by subset filtering. The conflict is recorded
@@ -214,8 +230,10 @@ The fixture shall provide:
 
 - `candidate/file.txt`
 - `keeper/nested/file.txt`
+- `keeper/extra.txt`
 
-Both files shall have identical content. The fixture supports subset
+Both `file.txt` files shall have identical content, and `extra.txt` shall only
+be present in the keeper. The fixture supports subset
 comparison when the matching files occur at different relative paths.
 
 ### DS-SUB-03: Equal structures in the two roots

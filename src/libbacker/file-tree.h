@@ -26,6 +26,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 #include <filesystem>
 
 namespace backer {
@@ -34,12 +35,13 @@ class FileTree {
 public:
     FileTree();
 
-    static std::shared_ptr<FileSystemEntry> create(std::string path);
+    // Sub-directories whose name is in excludedDirNames are skipped, and reported on stderr.
+    static std::shared_ptr<FileSystemEntry> create(std::string path, const std::set<std::string>& excludedDirNames = {});
 
     static std::vector<std::shared_ptr<backer::FileSystemEntry>> flatten(const std::shared_ptr<FileSystemEntry>& entry);
 
     static std::unique_ptr<backer::FileSystemEntry> fileSystemEntryFromFile(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent);
-    static std::shared_ptr<backer::FileSystemEntry> fileSystemEntryFromDir(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent);
+    static std::shared_ptr<backer::FileSystemEntry> fileSystemEntryFromDir(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent, const std::set<std::string>& excludedDirNames = {});
 
     static void fillDataFromIndex(FileSystemEntry& entry, const std::vector<FileSystemEntry>& index);
     static void recursiveHash(FileSystemEntry& entry);

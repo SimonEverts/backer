@@ -18,11 +18,11 @@ namespace backer {
     FileIndexDatabase::FileIndexDatabase() {
     }
 
-    FileIndexDatabase FileIndexDatabase::create(std::string indexDatabasePath, std::string indexSource) {
+    FileIndexDatabase FileIndexDatabase::create(std::string indexDatabasePath, std::string indexSource, const std::set<std::string>& excludedDirNames) {
         FileIndexDatabase result;
 
         result.createSqliteDatabase(indexDatabasePath);
-        result.fillDatabase(indexSource);
+        result.fillDatabase(indexSource, excludedDirNames);
         return result;
     }
 
@@ -98,10 +98,10 @@ namespace backer {
         return result;
     }
 
-    void FileIndexDatabase::fillDatabase(std::string path) {
+    void FileIndexDatabase::fillDatabase(std::string path, const std::set<std::string>& excludedDirNames) {
         katla::printInfo("Retreiving file list...");
 
-        auto fileSystemEntry = std::shared_ptr<FileSystemEntry>(FileTree::create(path));
+        auto fileSystemEntry = std::shared_ptr<FileSystemEntry>(FileTree::create(path, excludedDirNames));
 
         auto flatList = FileTree::flatten(fileSystemEntry);
 

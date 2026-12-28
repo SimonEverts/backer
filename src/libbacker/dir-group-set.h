@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 
 namespace backer {
 
@@ -34,7 +35,7 @@ class DirGroupSet : public FileGroupSet {
 public:
     DirGroupSet();
 
-    static DirGroupSet createFromPath(std::string path, bool onlyTopDirs);
+    static DirGroupSet createFromPath(std::string path, bool onlyTopDirs, const std::set<std::string>& excludedDirNames = {});
     static DirGroupSet createFromFlattenedList(const std::vector<std::shared_ptr<backer::FileSystemEntry>>& flattenedList, bool onlyTopDirs);  
 
     std::vector<std::pair<std::weak_ptr<FileSystemEntry>, std::weak_ptr<FileSystemEntry>>>

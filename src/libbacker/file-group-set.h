@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 
 namespace backer {
 
@@ -34,7 +35,7 @@ class FileGroupSet : public BaseGroupSet {
 public:
     FileGroupSet();
 
-    static FileGroupSet createFromPath(std::string path);
+    static FileGroupSet createFromPath(std::string path, const std::set<std::string>& excludedDirNames = {});
     static FileGroupSet createFromFlattenedList(std::string path, bool onlyTopDirs);
 
     std::map<std::string, std::vector<std::shared_ptr<backer::FileSystemEntry>>> listAndGroupDuplicateFiles(const std::vector<std::shared_ptr<backer::FileSystemEntry>>& flattenedList);

@@ -17,8 +17,8 @@ namespace backer {
     FileTree::FileTree() {
     }
 
-    std::shared_ptr<FileSystemEntry> FileTree::create(std::string path) {
-        return fileSystemEntryFromDir(fs::directory_entry(fs::path(path)), path, {});
+    std::shared_ptr<FileSystemEntry> FileTree::create(std::string path, const std::set<std::string>& excludedDirNames) {
+        return fileSystemEntryFromDir(fs::directory_entry(fs::path(path)), path, {}, excludedDirNames);
     }
 
     std::vector<std::shared_ptr<backer::FileSystemEntry>> FileTree::flatten(const std::shared_ptr<FileSystemEntry>& entry)
@@ -73,7 +73,7 @@ namespace backer {
         return fileData;
     }
 
-    std::shared_ptr<FileSystemEntry> FileTree::fileSystemEntryFromDir(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent)
+    std::shared_ptr<FileSystemEntry> FileTree::fileSystemEntryFromDir(const std::filesystem::directory_entry& entry, std::string basePath, std::optional<std::weak_ptr<FileSystemEntry>> parent, const std::set<std::string>& excludedDirNames)
     {
         if (!entry.is_directory()) {
             return {};
@@ -95,17 +95,6 @@ namespace backer {
             dirData->parent = parent.value();
         }
 
-        // TODO: ignore node_modules and .git for now
-        std::size_t found = dirData->absolutePath.find("node_modules");
-        if (found != std::string::npos) {
-            return {};
-        }
-        found = dirData->absolutePath.find(".git");
-        if (found != std::string::npos) {
-            return {};
-        }
-        //--
-
         fs::directory_iterator dirIter(entry.path());
 
         dirData->children = std::vector<std::shared_ptr<FileSystemEntry>>();
@@ -122,7 +111,12 @@ namespace backer {
                 dirData->children->push_back(std::move(childFileData));
             }
             if (entry.is_directory()) {
-                auto childDirData = fileSystemEntryFromDir(entry, basePath, dirData);
+                if (excludedDirNames.count(entry.path().filename().string())) {
+                    katla::printError("Skipped excluded directory: {}", entry.path().string());
+                    continue;
+                }
+
+                auto childDirData = fileSystemEntryFromDir(entry, basePath, dirData, excludedDirNames);
                 if (!childDirData) {
                     continue;
                 }

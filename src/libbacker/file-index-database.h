@@ -27,6 +27,7 @@
 #include <string>
 #include <vector>
 #include <map>
+#include <set>
 
 namespace backer {
 
@@ -34,7 +35,7 @@ class FileIndexDatabase {
 public:
     FileIndexDatabase();
 
-    static FileIndexDatabase create(std::string indexDatabasePath, std::string indexSource);
+    static FileIndexDatabase create(std::string indexDatabasePath, std::string indexSource, const std::set<std::string>& excludedDirNames = {});
     static FileIndexDatabase open(std::string path);
 
     std::vector<FileSystemEntry> getFileIndex();
@@ -42,7 +43,7 @@ public:
 private:
     void createSqliteDatabase(std::string path);
     void openSqliteDatabase(std::string path);
-    void fillDatabase(std::string path);
+    void fillDatabase(std::string path, const std::set<std::string>& excludedDirNames);
 
     katla::SqliteDatabase m_database;
 };

@@ -45,12 +45,18 @@ namespace backer {
             return false;
         }
 
-        bool containsAllFiles(const std::shared_ptr<FileSystemEntry>& candidate,
-                              const std::shared_ptr<FileSystemEntry>& keeper)
+        // True when the keeper holds every file of the candidate, at any path, plus at
+        // least one more. Without that extra file both directions would match, and both
+        // directories would be reported as removable.
+        bool isStrictSubset(const std::shared_ptr<FileSystemEntry>& candidate,
+                            const std::shared_ptr<FileSystemEntry>& keeper)
         {
+            size_t nrOfKeeperFiles = 0;
+            size_t nrOfCandidateFiles = 0;
             std::map<std::string, size_t> keeperHashes;
             for (const auto& entry : FileTree::flatten(keeper)) {
                 if (entry->type == FileSystemEntryType::File && entry->hash.has_value()) {
+                    nrOfKeeperFiles++;
                     keeperHashes[Backer::formatHash(entry->hash.value())]++;
                 }
             }
@@ -69,18 +75,19 @@ namespace backer {
                     return false;
                 }
                 findIt->second--;
+                nrOfCandidateFiles++;
             }
 
-            return true;
+            return nrOfCandidateFiles < nrOfKeeperFiles;
         }
     }
 
     DirGroupSet::DirGroupSet() = default;
 
-    DirGroupSet DirGroupSet::createFromPath(std::string path, bool onlyTopDirs) {
+    DirGroupSet DirGroupSet::createFromPath(std::string path, bool onlyTopDirs, const std::set<std::string>& excludedDirNames) {
         
         katla::printInfo("Indexing files");
-        auto rootEntry = FileTree::create(path);
+        auto rootEntry = FileTree::create(path, excludedDirNames);
 
         katla::printInfo("Flatten file list");
         auto flatList = FileTree::flatten(rootEntry);
@@ -170,7 +177,8 @@ namespace backer {
                         continue;
                     }
 
-                    if (isAncestorOf(parentEntryB, parentEntryA)) {
+                    // Never compare a directory with something inside itself
+                    if (isAncestorOf(parentEntryB, parentEntryA) || isAncestorOf(parentEntryA, parentEntryB)) {
                         continue;
                     }
 
@@ -178,7 +186,7 @@ namespace backer {
                         continue;
                     }
 
-                    if (containsAllFiles(parentEntryA, parentEntryB)) {
+                    if (isStrictSubset(parentEntryA, parentEntryB)) {
                         auto pair = std::make_pair(parentEntryA->relativePath, parentEntryB->relativePath);
                         if (resultPairs.find(pair) != resultPairs.end()) {
                             continue;

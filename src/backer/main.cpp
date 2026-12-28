@@ -16,6 +16,7 @@
 #include <vector>
 #include <string>
 #include <map>
+#include <set>
 #include <filesystem>
 
 #include <cstdio>
@@ -67,6 +68,8 @@ int main(int argc, char* argv[])
                 ("o,output", "Output file", cxxopts::value<std::string>())
                 ("t,top-level", "Group only top-level directories",
                  cxxopts::value<bool>()->default_value("true"))
+                ("exclude", "Name of a directory to skip when scanning, at any depth (repeat, or separate with commas)",
+                 cxxopts::value<std::vector<std::string>>())
                 ("a,args", "last tmp", cxxopts::value<std::vector<std::string>>());
         options.parse_positional({"command", "args"});
 
@@ -79,6 +82,20 @@ int main(int argc, char* argv[])
 
         auto command = optionsResult["command"].as<std::string>();
 
+        std::set<std::string> excludedDirNames;
+        if (optionsResult.count("exclude")) {
+            for (auto name : optionsResult["exclude"].as<std::vector<std::string>>()) {
+                while (name.size() > 1 && name.back() == '/') {
+                    name.pop_back();
+                }
+                if (name.empty() || name.find('/') != std::string::npos) {
+                    katla::printError("--exclude takes a directory name, not a path: '{}'", name);
+                    return EXIT_FAILURE;
+                }
+                excludedDirNames.insert(name);
+            }
+        }
+
         backer::FileGroupSet fileGroupSet;
 
         if (command == "list") {
@@ -90,7 +107,7 @@ int main(int argc, char* argv[])
                 }
             }
 
-            fileGroupSet = backer::FileGroupSet::createFromPath(".");
+            fileGroupSet = backer::FileGroupSet::createFromPath(".", excludedDirNames);
             auto fileMap = fileGroupSet.fileMap();
             for (auto &pair : fileMap) {
                 for (auto &file : pair.second) {
@@ -114,7 +131,7 @@ int main(int argc, char* argv[])
             }
 
             auto onlyTopDirs = optionsResult["top-level"].as<bool>();
-            auto dirGroup = backer::DirGroupSet::createFromPath(path, onlyTopDirs);
+            auto dirGroup = backer::DirGroupSet::createFromPath(path, onlyTopDirs, excludedDirNames);
             printDuplicateDirectoryGroups(dirGroup.fileMap());
             return EXIT_SUCCESS;
         }
@@ -140,7 +157,7 @@ int main(int argc, char* argv[])
                 std::filesystem::remove(fileIndexPath);
             }
 
-            auto fileIndex = backer::FileIndexDatabase::create(fileIndexPath, path);
+            auto fileIndex = backer::FileIndexDatabase::create(fileIndexPath, path, excludedDirNames);
 
             return EXIT_SUCCESS;
         }
@@ -280,7 +297,7 @@ int main(int argc, char* argv[])
                 auto fileIndex = backer::FileIndexDatabase::open(fileIndexPath);
                 auto fileList = fileIndex.getFileIndex();
 
-                auto fileTree = backer::FileTree::create(path);
+                auto fileTree = backer::FileTree::create(path, excludedDirNames);
                 backer::FileTree::fillDataFromIndex(*fileTree, fileList);
                 backer::FileTree::recursiveHash(*fileTree);
 
@@ -336,7 +353,7 @@ int main(int argc, char* argv[])
                 auto fileIndex = backer::FileIndexDatabase::open(fileIndexPath);
                 auto fileList = fileIndex.getFileIndex();
 
-                auto fileTree = backer::FileTree::create(path);
+                auto fileTree = backer::FileTree::create(path, excludedDirNames);
                 backer::FileTree::fillDataFromIndex(*fileTree, fileList);
                 backer::FileTree::recursiveHash(*fileTree);
 

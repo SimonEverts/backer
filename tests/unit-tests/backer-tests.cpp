@@ -303,5 +303,108 @@ namespace backer {
         EXPECT_EQ(firstOrder, (std::vector<std::string>{"alpha", "beta", "gamma"}));
         EXPECT_EQ(secondOrder, firstOrder);
     }
-}
 
+    // Creates the given files (relative path -> content) in a temporary directory
+    // and returns the subset pairs that are found in it.
+    std::set<std::pair<std::string, std::string>>
+    findSubsetPairs(const std::map<std::string, std::string>& files, bool onlyTopDirs)
+    {
+        namespace fs = std::filesystem;
+
+        fs::path temporaryDir = createTemporaryDir().value();
+        for (const auto& file : files) {
+            auto path = temporaryDir / file.first;
+            fs::create_directories(path.parent_path());
+            std::ofstream(path) << file.second;
+        }
+
+        auto flatList = FileTree::flatten(FileTree::create(temporaryDir.string()));
+        DirGroupSet dirGroupSet;
+        auto pairPaths = subsetPairPaths(dirGroupSet.filterSubsetDirs(flatList, onlyTopDirs));
+
+        fs::remove_all(temporaryDir);
+        return pairPaths;
+    }
+
+    TEST(BackerTests, SameFilesInDifferentLayoutAreNotSubsetsTest) {
+        auto pairPaths = findSubsetPairs({
+            {"backup-A/photos/one", "first"},
+            {"backup-A/two", "second"},
+            {"backup-B/one", "first"},
+            {"backup-B/docs/two", "second"},
+        }, true);
+
+        // Reporting both directions would mark both backups as removable
+        EXPECT_FALSE(pairPaths.count({"backup-A", "backup-B"}));
+        EXPECT_FALSE(pairPaths.count({"backup-B", "backup-A"}));
+    }
+
+    TEST(BackerTests, DirectoryIsNotSubsetOfItsOwnDescendantTest) {
+        auto pairPaths = findSubsetPairs({
+            {"backup-A/child/file", "content"},
+            {"backup-B/file", "content"},
+        }, false);
+
+        EXPECT_FALSE(pairPaths.count({"backup-A", "backup-A/child"}));
+        EXPECT_FALSE(pairPaths.count({"backup-A/child", "backup-A"}));
+    }
+
+    TEST(BackerTests, ExtraCopyInCandidateIsNotSubsetTest) {
+        auto pairPaths = findSubsetPairs({
+            {"backup-A/file", "content"},
+            {"backup-A/copy", "content"},
+            {"backup-B/file", "content"},
+            {"backup-B/other-1", "other 1"},
+            {"backup-B/other-2", "other 2"},
+        }, true);
+
+        EXPECT_TRUE(pairPaths.empty());
+    }
+
+    TEST(BackerTests, UniqueFilesInGitDirPreventSubsetTest) {
+        auto pairPaths = findSubsetPairs({
+            {"backup-A/file", "content"},
+            {"backup-A/.git/objects/unique", "only in A"},
+            {"backup-B/file", "content"},
+            {"backup-B/extra", "only in B"},
+        }, true);
+
+        EXPECT_TRUE(pairPaths.empty());
+    }
+
+    TEST(BackerTests, AllDirectoriesAreScannedByDefaultTest) {
+        namespace fs = std::filesystem;
+
+        fs::path temporaryDir = createTemporaryDir().value();
+        for (const auto& name : {".git", ".github", "my.gitbackup", "node_modules"}) {
+            fs::create_directories(temporaryDir / name);
+        }
+
+        auto tree = FileTree::create(temporaryDir.string());
+        fs::remove_all(temporaryDir);
+
+        EXPECT_EQ(tree->children->size(), 4);
+    }
+
+    TEST(BackerTests, ExcludedDirectoriesAreSkippedByExactNameAndReportedTest) {
+        namespace fs = std::filesystem;
+
+        fs::path temporaryDir = createTemporaryDir().value();
+        for (const auto& name : {".git", ".github", "nested/.git"}) {
+            fs::create_directories(temporaryDir / name);
+        }
+
+        testing::internal::CaptureStderr();
+        auto flatList = FileTree::flatten(FileTree::create(temporaryDir.string(), {".git"}));
+        auto output = testing::internal::GetCapturedStderr();
+        fs::remove_all(temporaryDir);
+
+        std::set<std::string> paths;
+        for (const auto& entry : flatList) {
+            paths.insert(entry->relativePath);
+        }
+        EXPECT_EQ(paths, (std::set<std::string>{".", ".github", "nested"}));
+        EXPECT_NE(output.find((temporaryDir / ".git").string() + "\n"), std::string::npos);
+        EXPECT_NE(output.find((temporaryDir / "nested/.git").string() + "\n"), std::string::npos);
+    }
+}

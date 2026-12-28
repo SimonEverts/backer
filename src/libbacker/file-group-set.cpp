@@ -64,10 +64,10 @@ namespace backer {
     FileGroupSet::FileGroupSet() {
     }
 
-    FileGroupSet FileGroupSet::createFromPath(std::string path) {
+    FileGroupSet FileGroupSet::createFromPath(std::string path, const std::set<std::string>& excludedDirNames) {
         
         katla::printInfo("Indexing files");
-        auto rootEntry = std::shared_ptr<FileSystemEntry>(FileTree::create(path));
+        auto rootEntry = std::shared_ptr<FileSystemEntry>(FileTree::create(path, excludedDirNames));
 
         katla::printInfo("Flatten file list");
         auto flatList = FileTree::flatten(rootEntry);
