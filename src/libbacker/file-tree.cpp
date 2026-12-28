@@ -9,16 +9,143 @@
 #include <filesystem>
 #include <openssl/md5.h>
 #include <optional>
+#include <sstream>
 
 namespace backer {
 
     namespace fs = std::filesystem;
+
+    namespace {
+        std::string normalizeIndexPath(std::string path)
+        {
+            std::replace(path.begin(), path.end(), '\\', '/');
+            while (path.rfind("./", 0) == 0) {
+                path.erase(0, 2);
+            }
+            while (!path.empty() && path.front() == '/') {
+                path.erase(path.begin());
+            }
+            while (!path.empty() && path.back() == '/') {
+                path.pop_back();
+            }
+            return path;
+        }
+
+        std::vector<std::string> splitIndexPath(const std::string& path)
+        {
+            std::vector<std::string> parts;
+            std::stringstream stream(path);
+            std::string part;
+            while (std::getline(stream, part, '/')) {
+                if (!part.empty()) {
+                    parts.push_back(part);
+                }
+            }
+            return parts;
+        }
+    }
 
     FileTree::FileTree() {
     }
 
     std::shared_ptr<FileSystemEntry> FileTree::create(std::string path) {
         return fileSystemEntryFromDir(fs::directory_entry(fs::path(path)), path, {});
+    }
+
+    std::shared_ptr<FileSystemEntry> FileTree::createFromIndex(const std::vector<FileSystemEntry>& index)
+    {
+        auto root = std::make_shared<FileSystemEntry>();
+        root->name = "";
+        root->relativePath = "";
+        root->absolutePath = "";
+        root->type = FileSystemEntryType::Dir;
+        root->children = std::vector<std::shared_ptr<FileSystemEntry>>();
+
+        std::map<std::string, std::shared_ptr<FileSystemEntry>> entries;
+        entries[""] = root;
+
+        std::vector<FileSystemEntry> sortedIndex = index;
+        std::sort(sortedIndex.begin(), sortedIndex.end(),
+                  [](const FileSystemEntry& lhs, const FileSystemEntry& rhs) {
+                      const auto lhsParts = splitIndexPath(normalizeIndexPath(lhs.relativePath));
+                      const auto rhsParts = splitIndexPath(normalizeIndexPath(rhs.relativePath));
+                      if (lhsParts.size() != rhsParts.size()) {
+                          return lhsParts.size() < rhsParts.size();
+                      }
+                      return normalizeIndexPath(lhs.relativePath) < normalizeIndexPath(rhs.relativePath);
+                  });
+
+        for (const auto& indexEntry : sortedIndex) {
+            const auto relativePath = normalizeIndexPath(indexEntry.relativePath);
+            if (relativePath.empty()) {
+                continue;
+            }
+
+            const auto parts = splitIndexPath(relativePath);
+            if (parts.empty()) {
+                continue;
+            }
+
+            std::string parentPath;
+            std::shared_ptr<FileSystemEntry> parent = root;
+            for (size_t i = 0; i + 1 < parts.size(); ++i) {
+                const auto part = parts[i];
+                parentPath = parentPath.empty() ? part : parentPath + "/" + part;
+
+                auto findIt = entries.find(parentPath);
+                if (findIt == entries.end()) {
+                    auto directory = std::make_shared<FileSystemEntry>();
+                    directory->name = part;
+                    directory->relativePath = parentPath;
+                    directory->absolutePath = parentPath;
+                    directory->type = FileSystemEntryType::Dir;
+                    directory->parent = parent;
+                    directory->children = std::vector<std::shared_ptr<FileSystemEntry>>();
+                    parent->children->push_back(directory);
+                    entries[parentPath] = directory;
+                    parent = directory;
+                } else {
+                    parent = findIt->second;
+                }
+            }
+
+            auto findIt = entries.find(relativePath);
+            std::shared_ptr<FileSystemEntry> entry;
+            if (findIt == entries.end()) {
+                entry = std::make_shared<FileSystemEntry>();
+                entry->children = indexEntry.type == FileSystemEntryType::Dir
+                                       ? std::optional<std::vector<std::shared_ptr<FileSystemEntry>>>(
+                                             std::vector<std::shared_ptr<FileSystemEntry>>{})
+                                       : std::nullopt;
+                entry->parent = parent;
+                parent->children->push_back(entry);
+                entries[relativePath] = entry;
+            } else {
+                entry = findIt->second;
+            }
+
+            entry->name = parts.back();
+            entry->relativePath = relativePath;
+            entry->absolutePath = relativePath;
+            entry->size = indexEntry.size;
+            entry->type = indexEntry.type;
+            entry->hash = indexEntry.hash;
+            if (entry->type == FileSystemEntryType::Dir && !entry->children.has_value()) {
+                entry->children = std::vector<std::shared_ptr<FileSystemEntry>>();
+            }
+        }
+
+        for (auto& entry : entries) {
+            if (entry.second->children.has_value()) {
+                std::sort(entry.second->children->begin(), entry.second->children->end(),
+                          [](const std::shared_ptr<FileSystemEntry>& lhs,
+                             const std::shared_ptr<FileSystemEntry>& rhs) {
+                              return lhs->relativePath < rhs->relativePath;
+                          });
+            }
+        }
+
+        return root;
     }
 
     std::vector<std::shared_ptr<backer::FileSystemEntry>> FileTree::flatten(const std::shared_ptr<FileSystemEntry>& entry)
