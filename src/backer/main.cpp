@@ -60,18 +60,42 @@ namespace {
 int main(int argc, char* argv[])
 {
     try {
-        cxxopts::Options options("Backer", "Backup toolkit");
+        cxxopts::Options options("Backer", R"(Backup toolkit
+
+Commands:
+  list
+      List duplicate files in the current directory.
+  find-duplicate-dirs [path]
+      Find duplicate directories under path (default: .).
+  create-file-index [path]
+      Create path/file-index.db.sqlite (default path: .).
+  list-file-index [path]
+      List entries in path/file-index.db.sqlite (default path: .).
+  compare-file-index <path1> <path2>
+      Compare the file indexes in both paths.
+  find-duplicate-dirs-from-index [path]
+      Find duplicate directories using path/file-index.db.sqlite (default path: .).
+  find-duplicates-from-index [path]
+      Find subset directories using path/file-index.db.sqlite (default path: .).
+  scan-backups --source <directory>
+      Scan a backup root and print its snapshot data as JSON.
+  compare --candidate <directory> --keeper <directory>
+      Compare two snapshots and print the result as JSON.
+
+For commands that accept [path], --source <path> can be used instead.
+Use --output <file> to select an output file where supported.
+Use --help to show this help.)");
 
         options.add_options()
                 ("h,help", "Print help")
-                ("s,source", "Source path", cxxopts::value<std::string>())
-                ("c,command", "Specify command: {list, create-file-index, scan-backups, compare}", cxxopts::value<std::string>())
-                ("o,output", "Output file", cxxopts::value<std::string>())
-                ("candidate", "Candidate snapshot path", cxxopts::value<std::string>())
-                ("keeper", "Keeper snapshot path", cxxopts::value<std::string>())
-                ("t,top-level", "Group only top-level directories",
+                ("s,source", "Source directory or file-index directory", cxxopts::value<std::string>())
+                ("c,command", "Command to run (see command list above)", cxxopts::value<std::string>())
+                ("o,output", "Output file path", cxxopts::value<std::string>())
+                ("candidate", "Candidate snapshot directory", cxxopts::value<std::string>())
+                ("keeper", "Keeper snapshot directory", cxxopts::value<std::string>())
+                ("t,top-level", "Group only top-level directories (default: true)",
                  cxxopts::value<bool>()->default_value("true"))
-                ("a,args", "last tmp", cxxopts::value<std::vector<std::string>>());
+                ("a,args", "Positional arguments for the command", cxxopts::value<std::vector<std::string>>());
         options.parse_positional({"command", "args"});
 
         auto optionsResult = options.parse(argc, argv);
