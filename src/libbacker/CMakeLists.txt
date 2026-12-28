@@ -23,8 +23,8 @@ set(sources
     file-index-database.h
     file-tree.cpp
     file-tree.h
-    snapshot-comparison.cpp
-    snapshot-comparison.h
+    file-index-comparison.cpp
+    file-index-comparison.h
 )
 
 add_library(${target_name} ${sources})

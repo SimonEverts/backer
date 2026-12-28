@@ -1,17 +1,12 @@
-const scanForm = document.querySelector("#scan-form");
-const rootInput = document.querySelector("#backup-root");
-const scanButton = document.querySelector("#scan-button");
-const notice = document.querySelector("#notice");
-const subsetPairs = document.querySelector("#subset-pairs");
-const pairsCaption = document.querySelector("#pairs-caption");
-const candidateSelect = document.querySelector("#candidate-select");
-const keeperSelect = document.querySelector("#keeper-select");
+const compareForm = document.querySelector("#compare-form");
+const candidateInput = document.querySelector("#candidate-path");
+const keeperInput = document.querySelector("#keeper-path");
 const compareButton = document.querySelector("#compare-button");
+const notice = document.querySelector("#notice");
 const changesTable = document.querySelector("#changes");
 const changeFilter = document.querySelector("#change-filter");
 const pathSearch = document.querySelector("#path-search");
 
-let scanResult = null;
 let comparisonResult = null;
 
 function setNotice(message, isError = false) {
@@ -32,94 +27,6 @@ async function requestJson(url, body) {
   return result;
 }
 
-function makeOption(snapshot, index) {
-  const option = document.createElement("option");
-  option.value = String(index);
-  option.textContent = `${snapshot.name} · ${snapshot.fileCount.toLocaleString()} files`;
-  return option;
-}
-
-function renderSnapshots() {
-  candidateSelect.replaceChildren();
-  keeperSelect.replaceChildren();
-  if (!scanResult) {
-    candidateSelect.disabled = true;
-    keeperSelect.disabled = true;
-    compareButton.disabled = true;
-    return;
-  }
-
-  scanResult.snapshots.forEach((snapshot, index) => {
-    candidateSelect.append(makeOption(snapshot, index));
-    keeperSelect.append(makeOption(snapshot, index));
-  });
-  candidateSelect.disabled = scanResult.snapshots.length < 1;
-  keeperSelect.disabled = scanResult.snapshots.length < 2;
-  compareButton.disabled = scanResult.snapshots.length < 2;
-  if (scanResult.snapshots.length > 1) {
-    keeperSelect.selectedIndex = 1;
-  }
-}
-
-function renderPairs() {
-  subsetPairs.replaceChildren();
-  const pairs = scanResult?.subsetPairs ?? [];
-  document.querySelector("#subset-count").textContent = String(pairs.length);
-  pairsCaption.textContent = `${pairs.length} found`;
-
-  if (!scanResult) {
-    subsetPairs.innerHTML = '<div class="empty-state">Subset pairs will appear here.</div>';
-    return;
-  }
-  if (pairs.length === 0) {
-    subsetPairs.innerHTML = '<div class="empty-state">No strict subset pairs found.</div>';
-    return;
-  }
-
-  for (const [pairIndex, pair] of pairs.entries()) {
-    const candidate = scanResult.snapshots[pair.candidate];
-    const keeper = scanResult.snapshots[pair.keeper];
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "pair-item";
-    button.dataset.pairIndex = String(pairIndex);
-
-    const title = document.createElement("span");
-    title.className = "pair-title";
-    title.textContent = `${candidate.name} → ${keeper.name}`;
-    const description = document.createElement("span");
-    description.className = "pair-description";
-    description.textContent = `${candidate.fileCount.toLocaleString()} → ${keeper.fileCount.toLocaleString()} files · strict subset`;
-    button.append(title, description);
-    button.addEventListener("click", () => {
-      candidateSelect.value = String(pair.candidate);
-      keeperSelect.value = String(pair.keeper);
-      compareSelected();
-    });
-    subsetPairs.append(button);
-  }
-}
-
-function clearComparison() {
-  comparisonResult = null;
-  document.querySelector("#file-count").textContent = "—";
-  const status = document.querySelector("#subset-status");
-  status.textContent = "—";
-  status.classList.remove("status-subset", "status-not-subset");
-  const badge = document.querySelector("#pair-badge");
-  badge.textContent = "No pair selected";
-  badge.className = "badge neutral";
-  document.querySelector("#change-summary").replaceChildren();
-  changesTable.replaceChildren();
-  const row = document.createElement("tr");
-  const cell = document.createElement("td");
-  cell.colSpan = 4;
-  cell.className = "empty-cell";
-  cell.textContent = "Select a subset pair or compare two snapshots.";
-  row.append(cell);
-  changesTable.append(row);
-}
-
 function formatSize(size) {
   if (size === null || size === undefined) {
     return "—";
@@ -137,22 +44,66 @@ function formatSize(size) {
   return `${value.toFixed(1)} ${unit}`;
 }
 
+function makeChangeBadge(kind) {
+  const badge = document.createElement("span");
+  badge.className = `change-badge ${kind}`;
+  const labels = {
+    added: "＋ ADDED",
+    removed: "− REMOVED",
+    modified: "✎ MODIFIED",
+    unchanged: "＝ SAME",
+  };
+  badge.textContent = labels[kind];
+  return badge;
+}
+
+function clearComparison() {
+  comparisonResult = null;
+  document.querySelector("#candidate-count").textContent = "—";
+  document.querySelector("#keeper-count").textContent = "—";
+  document.querySelector("#unchanged-count").textContent = "—";
+  const status = document.querySelector("#subset-status");
+  status.textContent = "—";
+  status.classList.remove("status-subset", "status-not-subset");
+  const badge = document.querySelector("#pair-badge");
+  badge.textContent = "No indexes compared";
+  badge.removeAttribute("title");
+  badge.className = "badge neutral";
+  document.querySelector("#change-summary").replaceChildren();
+  changesTable.replaceChildren();
+  const row = document.createElement("tr");
+  const cell = document.createElement("td");
+  cell.colSpan = 4;
+  cell.className = "empty-cell";
+  cell.textContent = "Compare two file indexes to see changes.";
+  row.append(cell);
+  changesTable.append(row);
+}
+
 function renderComparison() {
   if (!comparisonResult) {
     return;
   }
 
   const result = comparisonResult;
-  document.querySelector("#file-count").textContent =
-    `${result.candidate.fileCount.toLocaleString()} ↔ ${result.keeper.fileCount.toLocaleString()}`;
+  document.querySelector("#candidate-count").textContent =
+    result.candidateFileCount.toLocaleString();
+  document.querySelector("#keeper-count").textContent =
+    result.keeperFileCount.toLocaleString();
+  document.querySelector("#unchanged-count").textContent =
+    result.summary.unchanged.toLocaleString();
+
   const status = document.querySelector("#subset-status");
-  status.textContent = result.candidateIsStrictSubset ? "Strict subset" : "Not a strict subset";
-  status.classList.toggle("status-subset", result.candidateIsStrictSubset);
-  status.classList.toggle("status-not-subset", !result.candidateIsStrictSubset);
+  status.textContent = result.candidateIsStrictContentSubset
+    ? "Strict subset"
+    : "Not a strict subset";
+  status.classList.toggle("status-subset", result.candidateIsStrictContentSubset);
+  status.classList.toggle("status-not-subset", !result.candidateIsStrictContentSubset);
 
   const badge = document.querySelector("#pair-badge");
-  badge.textContent = `${result.candidate.name} → ${result.keeper.name}`;
-  badge.className = `badge ${result.candidateIsStrictSubset ? "subset" : "neutral"}`;
+  badge.textContent = `${candidateInput.value.trim()} → ${keeperInput.value.trim()}`;
+  badge.title = badge.textContent;
+  badge.className = `badge ${result.candidateIsStrictContentSubset ? "subset" : "neutral"}`;
 
   const summary = document.querySelector("#change-summary");
   summary.replaceChildren();
@@ -203,88 +154,33 @@ function renderComparison() {
   }
 }
 
-function makeChangeBadge(kind) {
-  const badge = document.createElement("span");
-  badge.className = `change-badge ${kind}`;
-  const labels = {
-    added: "＋ ADDED",
-    removed: "− REMOVED",
-    modified: "✎ MODIFIED",
-    unchanged: "＝ SAME",
-  };
-  badge.textContent = labels[kind];
-  return badge;
-}
-
-async function compareSelected() {
-  if (!scanResult) {
-    return;
-  }
-  const candidate = scanResult.snapshots[Number(candidateSelect.value)];
-  const keeper = scanResult.snapshots[Number(keeperSelect.value)];
+compareForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const candidate = candidateInput.value.trim();
+  const keeper = keeperInput.value.trim();
   if (!candidate || !keeper) {
-    setNotice("Choose a candidate and a keeper snapshot.", true);
+    setNotice("Enter both index directories.", true);
     return;
   }
 
   compareButton.disabled = true;
-  setNotice(`Comparing ${candidate.name} with ${keeper.name}…`);
+  clearComparison();
+  setNotice("Comparing saved index hashes without scanning source files…");
   try {
-    comparisonResult = await requestJson("/api/compare", {
-      candidate: candidate.path,
-      keeper: keeper.path,
-    });
+    comparisonResult = await requestJson("/api/compare", { candidate, keeper });
     renderComparison();
     setNotice(
-      comparisonResult.candidateIsStrictSubset
-        ? `${candidate.name} is a strict subset of ${keeper.name}.`
-        : `${candidate.name} is not a strict subset of ${keeper.name}.`,
+      comparisonResult.candidateIsStrictContentSubset
+        ? "Candidate content is a strict subset of keeper content."
+        : "Candidate content is not a strict subset of keeper content.",
     );
   } catch (error) {
+    comparisonResult = null;
     setNotice(error.message, true);
   } finally {
-    compareButton.disabled = scanResult.snapshots.length < 2;
-  }
-}
-
-scanForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const root = rootInput.value.trim();
-  if (!root) {
-    setNotice("Enter a folder containing backup directories.", true);
-    return;
-  }
-
-  scanButton.disabled = true;
-  clearComparison();
-  scanResult = null;
-  renderSnapshots();
-  renderPairs();
-  setNotice("Scanning backups and computing file hashes…");
-  try {
-    scanResult = await requestJson("/api/scan", { root });
-    document.querySelector("#snapshot-count").textContent = String(scanResult.snapshots.length);
-    renderSnapshots();
-    renderPairs();
-    if (scanResult.snapshots.length < 2) {
-      setNotice("At least two backup directories are needed to compare snapshots.", true);
-    } else if (scanResult.subsetPairs.length > 0) {
-      const [candidate, keeper] = scanResult.subsetPairs[0];
-      candidateSelect.value = String(candidate);
-      keeperSelect.value = String(keeper);
-      await compareSelected();
-    } else {
-      setNotice("No strict subset pairs found. Select any two snapshots to inspect their changes.");
-    }
-  } catch (error) {
-    document.querySelector("#snapshot-count").textContent = "—";
-    document.querySelector("#subset-count").textContent = "—";
-    setNotice(error.message, true);
-  } finally {
-    scanButton.disabled = false;
+    compareButton.disabled = false;
   }
 });
 
-compareButton.addEventListener("click", compareSelected);
 changeFilter.addEventListener("change", renderComparison);
 pathSearch.addEventListener("input", renderComparison);

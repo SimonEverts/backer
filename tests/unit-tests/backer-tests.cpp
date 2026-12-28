@@ -20,16 +20,15 @@
 
 #include "katla/core/core.h"
 #include "libbacker/backer.h"
+#include "libbacker/file-index-comparison.h"
 #include "libbacker/file-index-database.h"
 #include "libbacker/file-tree.h"
-#include "libbacker/snapshot-comparison.h"
 
 #include <set>
 #include <filesystem>
 #include <fstream>
 #include <variant>
 #include <chrono>
-#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -90,133 +89,86 @@ namespace backer {
         ASSERT_TRUE(hash1 != hash2) << "Hashes the same!";
     }
 
-    class TemporaryDirectory {
-    public:
-        TemporaryDirectory()
-        {
-            static std::uint64_t nextId = 0;
-            m_path = std::filesystem::temp_directory_path() /
-                     katla::format("backer-test-{}-{}", std::chrono::steady_clock::now().time_since_epoch().count(),
-                                   nextId++);
-            std::filesystem::create_directories(m_path);
-        }
-
-        ~TemporaryDirectory()
-        {
-            std::error_code error;
-            std::filesystem::remove_all(m_path, error);
-        }
-
-        std::filesystem::path path() const
-        {
-            return m_path;
-        }
-
-    private:
-        std::filesystem::path m_path;
-    };
-
-    void writeFile(const std::filesystem::path& path, const std::string& contents)
+    TEST(FileIndexComparisonTests, ComparesSavedContentAcrossDifferentPaths)
     {
-        std::filesystem::create_directories(path.parent_path());
-        std::ofstream file(path, std::ios::binary);
-        ASSERT_TRUE(file.good());
-        file << contents;
-        ASSERT_TRUE(file.good());
-    }
+        auto indexedFile = [](const std::string& path, const std::string& content) {
+            FileSystemEntry entry;
+            entry.relativePath = path;
+            entry.size = content.size();
+            entry.hash = Backer::sha256FromString(content);
+            entry.type = FileSystemEntryType::File;
+            return entry;
+        };
 
-    TEST(SnapshotComparisonTests, FindsStrictSubsetAndAddedFiles)
-    {
-        TemporaryDirectory temp;
-        auto candidate = temp.path() / "backup-A";
-        auto keeper = temp.path() / "backup-B";
-        writeFile(candidate / "shared.txt", "same content");
-        writeFile(keeper / "shared.txt", "same content");
-        writeFile(keeper / "new.txt", "keeper only");
+        const std::vector<FileSystemEntry> candidate = {
+            indexedFile("computer-a/docs/guide.txt", "shared content")
+        };
+        const std::vector<FileSystemEntry> keeper = {
+            indexedFile("computer-b/manual/guide.txt", "shared content"),
+            indexedFile("computer-b/manual/extra.txt", "keeper content")
+        };
 
-        auto scan = scanBackupRoot(temp.path());
-        ASSERT_EQ(scan.snapshots.size(), 2u);
-        ASSERT_EQ(scan.subsetPairs.size(), 1u);
-        EXPECT_EQ(scan.snapshots[scan.subsetPairs[0].first].name, "backup-A");
-        EXPECT_EQ(scan.snapshots[scan.subsetPairs[0].second].name, "backup-B");
-
-        auto comparison = compareSnapshots(candidate, keeper);
-        EXPECT_TRUE(comparison.candidateIsStrictSubset);
-        EXPECT_EQ(comparison.added, 1u);
-        EXPECT_EQ(comparison.removed, 0u);
-        EXPECT_EQ(comparison.unchanged, 1u);
-    }
-
-    TEST(SnapshotComparisonTests, ReportsRemovedAddedAndModifiedPaths)
-    {
-        TemporaryDirectory temp;
-        auto candidate = temp.path() / "candidate";
-        auto keeper = temp.path() / "keeper";
-        writeFile(candidate / "changed.txt", "old content");
-        writeFile(candidate / "removed.txt", "removed content");
-        writeFile(keeper / "changed.txt", "new content");
-        writeFile(keeper / "added.txt", "added content");
-
-        auto comparison = compareSnapshots(candidate, keeper);
-        EXPECT_FALSE(comparison.candidateIsStrictSubset);
-        EXPECT_EQ(comparison.added, 1u);
+        const auto comparison = compareFileIndexes(candidate, keeper);
+        EXPECT_TRUE(comparison.candidateIsStrictContentSubset);
+        EXPECT_EQ(comparison.candidateFileCount, 1u);
+        EXPECT_EQ(comparison.keeperFileCount, 2u);
         EXPECT_EQ(comparison.removed, 1u);
-        EXPECT_EQ(comparison.modified, 1u);
+        EXPECT_EQ(comparison.added, 2u);
         EXPECT_EQ(comparison.unchanged, 0u);
     }
 
-    TEST(SnapshotComparisonTests, ContentAtDifferentPathsStillCountsAsSubset)
+    TEST(FileIndexComparisonTests, StrictSubsetRespectsDuplicateFileMultiplicity)
     {
-        TemporaryDirectory temp;
-        auto candidate = temp.path() / "candidate";
-        auto keeper = temp.path() / "keeper";
-        writeFile(candidate / "old-name.txt", "same content");
-        writeFile(keeper / "new-name.txt", "same content");
-        writeFile(keeper / "extra.txt", "extra content");
+        auto indexedFile = [](const std::string& path, const std::string& content) {
+            FileSystemEntry entry;
+            entry.relativePath = path;
+            entry.size = content.size();
+            entry.hash = Backer::sha256FromString(content);
+            entry.type = FileSystemEntryType::File;
+            return entry;
+        };
 
-        auto comparison = compareSnapshots(candidate, keeper);
-        EXPECT_TRUE(comparison.candidateIsStrictSubset);
-        EXPECT_EQ(comparison.added, 2u);
+        const std::vector<FileSystemEntry> candidate = {
+            indexedFile("first.txt", "repeated"),
+            indexedFile("second.txt", "repeated")
+        };
+        const std::vector<FileSystemEntry> keeper = {
+            indexedFile("only-copy.txt", "repeated"),
+            indexedFile("extra.txt", "other")
+        };
+
+        const auto comparison = compareFileIndexes(candidate, keeper);
+        EXPECT_FALSE(comparison.candidateIsStrictContentSubset);
+    }
+
+    TEST(FileIndexComparisonTests, ReportsPathBasedChangesFromStoredHashes)
+    {
+        auto indexedFile = [](const std::string& path, const std::string& content) {
+            FileSystemEntry entry;
+            entry.relativePath = path;
+            entry.size = content.size();
+            entry.hash = Backer::sha256FromString(content);
+            entry.type = FileSystemEntryType::File;
+            return entry;
+        };
+
+        const std::vector<FileSystemEntry> candidate = {
+            indexedFile("same.txt", "same"),
+            indexedFile("changed.txt", "old"),
+            indexedFile("removed.txt", "removed")
+        };
+        const std::vector<FileSystemEntry> keeper = {
+            indexedFile("same.txt", "same"),
+            indexedFile("changed.txt", "new"),
+            indexedFile("added.txt", "added")
+        };
+
+        const auto comparison = compareFileIndexes(candidate, keeper);
+        EXPECT_EQ(comparison.added, 1u);
         EXPECT_EQ(comparison.removed, 1u);
-    }
-
-    TEST(SnapshotComparisonTests, EqualSnapshotsAreNotStrictSubsets)
-    {
-        TemporaryDirectory temp;
-        auto candidate = temp.path() / "candidate";
-        auto keeper = temp.path() / "keeper";
-        writeFile(candidate / "same.txt", "same content");
-        writeFile(keeper / "same.txt", "same content");
-
-        auto comparison = compareSnapshots(candidate, keeper);
-        EXPECT_FALSE(comparison.candidateIsStrictSubset);
-        EXPECT_EQ(comparison.unchanged, 1u);
-    }
-
-    TEST(SnapshotComparisonTests, EqualHashesDoNotHideDifferentFileContents)
-    {
-        TemporaryDirectory temp;
-        auto candidatePath = temp.path() / "candidate.txt";
-        auto keeperPath = temp.path() / "keeper.txt";
-        auto extraPath = temp.path() / "extra.txt";
-        writeFile(candidatePath, "abc");
-        writeFile(keeperPath, "xyz");
-        writeFile(extraPath, "extra");
-
-        Snapshot candidate;
-        candidate.name = "candidate";
-        candidate.path = (temp.path() / "candidate").string();
-        candidate.files.push_back({"same.txt", candidatePath.string(), 3, "forced-collision"});
-
-        Snapshot keeper;
-        keeper.name = "keeper";
-        keeper.path = (temp.path() / "keeper").string();
-        keeper.files.push_back({"same.txt", keeperPath.string(), 3, "forced-collision"});
-        keeper.files.push_back({"extra.txt", extraPath.string(), 5, "different"});
-
-        auto comparison = compareSnapshots(candidate, keeper);
-        EXPECT_FALSE(comparison.candidateIsStrictSubset);
         EXPECT_EQ(comparison.modified, 1u);
+        EXPECT_EQ(comparison.unchanged, 1u);
+        EXPECT_FALSE(comparison.candidateIsStrictContentSubset);
     }
 
     TEST(BackerTests, GroupPotentialDuplicateFileTest) {

@@ -8,7 +8,7 @@
 #include "libbacker/file-tree.h"
 #include "libbacker/file-group-set.h"
 #include "libbacker/file-index-database.h"
-#include "libbacker/snapshot-comparison.h"
+#include "libbacker/file-index-comparison.h"
 
 #include "cxxopts.hpp"
 
@@ -78,10 +78,8 @@ Commands:
       Find duplicate directories using path/file-index.db.sqlite (default path: .).
   find-duplicates-from-index [path]
       Find subset directories using path/file-index.db.sqlite (default path: .).
-  scan-backups --source <directory>
-      Scan a backup root and print its snapshot data as JSON.
-  compare --candidate <directory> --keeper <directory>
-      Compare two snapshots and print the result as JSON.
+  compare-file-index-json --candidate <directory> --keeper <directory>
+      Compare the file indexes in both directories and print the result as JSON.
 
 For commands that accept [path], --source <path> can be used instead.
 Use --output <file> to select an output file where supported.
@@ -92,8 +90,8 @@ Use --help to show this help.)");
                 ("s,source", "Source directory or file-index directory", cxxopts::value<std::string>())
                 ("c,command", "Command to run (see command list above)", cxxopts::value<std::string>())
                 ("o,output", "Output file path", cxxopts::value<std::string>())
-                ("candidate", "Candidate snapshot directory", cxxopts::value<std::string>())
-                ("keeper", "Keeper snapshot directory", cxxopts::value<std::string>())
+                ("candidate", "Candidate file-index directory", cxxopts::value<std::string>())
+                ("keeper", "Keeper file-index directory", cxxopts::value<std::string>())
                 ("t,top-level", "Group only top-level directories (default: true)",
                  cxxopts::value<bool>()->default_value("true"))
                 ("exclude", "Name of a directory to skip when scanning, at any depth (repeat, or separate with commas)",
@@ -124,28 +122,35 @@ Use --help to show this help.)");
             }
         }
 
-        if (command == "scan-backups") {
-            if (!optionsResult.count("source")) {
-                katla::print(stderr, "scan-backups requires --source <directory>.\n");
-                return EXIT_FAILURE;
-            }
-
-            auto scan = backer::scanBackupRoot(optionsResult["source"].as<std::string>());
-            std::cout << backer::toJson(scan) << '\n';
-            return EXIT_SUCCESS;
-        }
-
-        if (command == "compare") {
+        if (command == "compare-file-index-json") {
             if (!optionsResult.count("candidate") || !optionsResult.count("keeper")) {
-                katla::print(stderr, "compare requires --candidate <directory> and --keeper <directory>.\n");
+                katla::print(stderr, "compare-file-index-json requires --candidate <directory> and --keeper <directory>.\n");
                 return EXIT_FAILURE;
             }
 
-            auto comparison = backer::compareSnapshots(
-                optionsResult["candidate"].as<std::string>(),
-                optionsResult["keeper"].as<std::string>());
-            std::cout << backer::toJson(comparison) << '\n';
-            return EXIT_SUCCESS;
+            try {
+                const auto candidatePath = std::filesystem::path(
+                    optionsResult["candidate"].as<std::string>()) / "file-index.db.sqlite";
+                const auto keeperPath = std::filesystem::path(
+                    optionsResult["keeper"].as<std::string>()) / "file-index.db.sqlite";
+                std::error_code statusError;
+                if (!std::filesystem::is_regular_file(candidatePath, statusError) || statusError) {
+                    throw std::runtime_error("Candidate file index does not exist: " + candidatePath.string());
+                }
+                if (!std::filesystem::is_regular_file(keeperPath, statusError) || statusError) {
+                    throw std::runtime_error("Keeper file index does not exist: " + keeperPath.string());
+                }
+
+                auto candidateIndex = backer::FileIndexDatabase::open(candidatePath.string(), false);
+                auto keeperIndex = backer::FileIndexDatabase::open(keeperPath.string(), false);
+                const auto comparison = backer::compareFileIndexes(
+                    candidateIndex.getFileIndex(), keeperIndex.getFileIndex());
+                std::cout << backer::toJson(comparison) << '\n';
+                return EXIT_SUCCESS;
+            } catch (const std::runtime_error& ex) {
+                katla::printError(ex.what());
+                return EXIT_FAILURE;
+            }
         }
 
         backer::FileGroupSet fileGroupSet;
@@ -257,68 +262,35 @@ Use --help to show this help.)");
                 auto fileIndexPath2 = katla::format("{}/file-index.db.sqlite", path2);
 
                 auto fileIndex1 = backer::FileIndexDatabase::open(fileIndexPath1);
-                auto fileList1 = fileIndex1.getFileIndex();
-
-                // create maps based on relative path
-                std::map<std::string, backer::FileSystemEntry> fileMap1;
-                for(auto& it : fileList1) {
-                    fileMap1[it.relativePath] = it;
-                }
-
                 auto fileIndex2 = backer::FileIndexDatabase::open(fileIndexPath2);
-                auto fileList2 = fileIndex2.getFileIndex();
-
-                std::map<std::string, backer::FileSystemEntry> fileMap2;
-                for(auto& it : fileList2) {
-                    fileMap2[it.relativePath] = it;
-                }
-
-                // compare files using relative-path
-                std::vector<backer::FileSystemEntry> onlyIn1;
-                std::vector<std::pair<backer::FileSystemEntry, backer::FileSystemEntry>> diff;
-
-                for (auto &it : fileMap1) {
-                    auto findIt = fileMap2.find(it.first);
-                    if (findIt == fileMap2.end()) {
-                        onlyIn1.push_back(it.second);
-                        continue;
-                    }
-
-                    if (backer::Backer::formatHash(it.second.hash.value()) != backer::Backer::formatHash(findIt->second.hash.value()) ) {
-
-                        // TODO tmp
-                        if(it.second.type != backer::FileSystemEntryType::Dir) {
-                            diff.push_back({it.second, findIt->second});
-                            katla::printInfo("- {} {} {} {} {} {}", it.second.relativePath, findIt->second.relativePath, it.second.size, findIt->second.size, backer::Backer::formatHash(it.second.hash.value()), backer::Backer::formatHash(findIt->second.hash.value()));
-                        }
-
-                        // for(auto& fileIt : )
-                    }
-                }
-
-                std::vector<backer::FileSystemEntry> onlyIn2;
-                for (auto &it : fileMap2) {
-                    auto findIt = fileMap1.find(it.first);
-                    if (findIt == fileMap1.end()) {
-                        onlyIn2.push_back(it.second);
-                        continue;
-                    }
-                }
+                const auto comparison = backer::compareFileIndexes(
+                    fileIndex1.getFileIndex(), fileIndex2.getFileIndex());
 
                 katla::printInfo("Different:");
-                for (auto& it : diff) {
-                    katla::printInfo("  {}", it.first.relativePath);
+                for (const auto& change : comparison.changes) {
+                    if (change.kind == backer::IndexedFileChangeKind::Modified) {
+                        katla::printInfo("  {} ({} -> {})",
+                                         change.path,
+                                         change.candidateSize.value(),
+                                         change.keeperSize.value());
+                    }
                 }
 
                 katla::printInfo("\nOnly in 1:");
-                for (auto& it : onlyIn1) {
-                    katla::printInfo("  {}", it.relativePath);
+                for (const auto& change : comparison.changes) {
+                    if (change.kind == backer::IndexedFileChangeKind::Removed) {
+                        katla::printInfo("  {}", change.path);
+                    }
                 }
 
                 katla::printInfo("\nOnly in 2:");
-                for (auto& it : onlyIn2) {
-                    katla::printInfo("  {}", it.relativePath);
+                for (const auto& change : comparison.changes) {
+                    if (change.kind == backer::IndexedFileChangeKind::Added) {
+                        katla::printInfo("  {}", change.path);
+                    }
                 }
+                katla::printInfo("\nCandidate content is{} a strict subset of keeper content.",
+                                 comparison.candidateIsStrictContentSubset ? "" : " not");
 
             } catch (std::runtime_error ex) {
                 katla::printError(ex.what());

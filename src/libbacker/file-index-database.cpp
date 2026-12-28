@@ -10,6 +10,7 @@
 #include <openssl/md5.h>
 
 #include <exception>
+#include <stdexcept>
 
 namespace backer {
 
@@ -26,10 +27,10 @@ namespace backer {
         return result;
     }
 
-    FileIndexDatabase FileIndexDatabase::open(std::string path) {
+    FileIndexDatabase FileIndexDatabase::open(std::string path, bool logOpening) {
         FileIndexDatabase result;
 
-        result.openSqliteDatabase(path);
+        result.openSqliteDatabase(path, logOpening);
         return result;
     }
 
@@ -43,8 +44,10 @@ namespace backer {
         }
     }
 
-    void FileIndexDatabase::openSqliteDatabase(std::string path) {
-        katla::printInfo("Opening file index: {}", path);
+    void FileIndexDatabase::openSqliteDatabase(std::string path, bool logOpening) {
+        if (logOpening) {
+            katla::printInfo("Opening file index: {}", path);
+        }
 
         // m_database.init();
         auto openResult = m_database.open(path);
@@ -77,9 +80,6 @@ namespace backer {
 
         std::vector<FileSystemEntry> result;
         for(int r=0; r<data.size(); r+= nrOfColumns) {
-            std::string filePath;
-            std::vector<std::byte> sha256;
-            
             FileSystemEntry entry;
             for(int c=0; c<nrOfColumns; c++) {
                 if (columnNames[c] == "relativePath") {

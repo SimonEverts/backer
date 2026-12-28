@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Backer · Backup sets</title>
+    <title>Backer · Compare file indexes</title>
     <link rel="stylesheet" href="/styles.css">
     <script src="/app.js" type="module"></script>
   </head>
@@ -16,94 +16,80 @@
     <div class="shell">
       <aside class="sidebar" aria-label="Navigation">
         <div class="sidebar-label">WORKSPACE</div>
-        <div class="nav-item active"><span aria-hidden="true">▦</span>Backup sets</div>
+        <div class="nav-item active"><span aria-hidden="true">▦</span>Compare indexes</div>
         <div class="nav-item"><span aria-hidden="true">⌕</span>File changes</div>
         <div class="sidebar-note">
-          Select a folder containing one directory per backup. Backer scans locally and does not change files.
+          Compare existing file indexes without rescanning or reading the source files.
         </div>
       </aside>
 
       <main class="main">
         <div class="page-heading">
           <div>
-            <h1>Backup sets</h1>
-            <p>Find subset relationships and inspect file-level changes.</p>
+            <h1>Compare file indexes</h1>
+            <p>Compare saved file hashes across backup trees or different computers.</p>
           </div>
-          <form id="scan-form" class="scan-form">
-            <label class="visually-hidden" for="backup-root">Folder containing backups</label>
-            <input id="backup-root" name="root" type="text" required
-                   placeholder="/path/to/backups" autocomplete="off">
-            <button id="scan-button" class="primary-button" type="submit">Scan backups</button>
-          </form>
         </div>
 
+        <form id="compare-form" class="index-form">
+          <label for="candidate-path">Candidate index directory
+            <input id="candidate-path" name="candidate" type="text" required
+                   placeholder="/path/to/candidate" autocomplete="off">
+            <span>Contains file-index.db.sqlite</span>
+          </label>
+          <label for="keeper-path">Keeper index directory
+            <input id="keeper-path" name="keeper" type="text" required
+                   placeholder="/path/to/keeper" autocomplete="off">
+            <span>Contains file-index.db.sqlite</span>
+          </label>
+          <button id="compare-button" class="primary-button" type="submit">Compare indexes</button>
+        </form>
+
         <div id="notice" class="notice" role="status" aria-live="polite">
-          Enter the folder that contains your backup directories, then scan.
+          Enter two directories with existing file indexes. Comparing indexes does not scan source files.
         </div>
 
         <div class="stats" aria-label="Comparison summary">
-          <article class="stat-card"><span>Snapshots</span><strong id="snapshot-count">—</strong></article>
-          <article class="stat-card"><span>Subset relationships</span><strong id="subset-count">—</strong></article>
-          <article class="stat-card"><span>Files in selected pair</span><strong id="file-count">—</strong></article>
-          <article class="stat-card"><span>Comparison status</span><strong id="subset-status">—</strong></article>
+          <article class="stat-card"><span>Candidate files</span><strong id="candidate-count">—</strong></article>
+          <article class="stat-card"><span>Keeper files</span><strong id="keeper-count">—</strong></article>
+          <article class="stat-card"><span>Content relationship</span><strong id="subset-status">—</strong></article>
+          <article class="stat-card"><span>Unchanged paths</span><strong id="unchanged-count">—</strong></article>
         </div>
 
-        <div class="content-grid">
-          <section class="panel pairs-panel" aria-labelledby="pairs-title">
-            <div class="panel-heading">
-              <h2 id="pairs-title">Detected subsets</h2>
-              <span id="pairs-caption" class="muted">Scan a backup root</span>
-            </div>
-            <div id="subset-pairs" class="pair-list">
-              <div class="empty-state">Subset pairs will appear here.</div>
-            </div>
-          </section>
-
-          <section class="panel detail-panel" aria-labelledby="detail-title">
-            <div class="panel-heading detail-heading">
-              <h2 id="detail-title">File changes</h2>
-              <span id="pair-badge" class="badge neutral">No pair selected</span>
-            </div>
-            <div class="pair-controls">
-              <label>Candidate
-                <select id="candidate-select" disabled></select>
-              </label>
-              <span class="direction" aria-hidden="true">→</span>
-              <label>Keeper
-                <select id="keeper-select" disabled></select>
-              </label>
-              <button id="compare-button" class="secondary-button" type="button" disabled>Compare</button>
-            </div>
-            <div id="change-summary" class="change-summary">
-              <span class="change-pill added">＋ 0 added</span>
-              <span class="change-pill removed">− 0 removed</span>
-              <span class="change-pill modified">✎ 0 modified</span>
-              <span class="change-pill unchanged">＝ 0 unchanged</span>
-            </div>
-            <div class="table-tools">
-              <label for="change-filter">Show</label>
-              <select id="change-filter">
-                <option value="all">All changes</option>
-                <option value="added">Added</option>
-                <option value="removed">Removed</option>
-                <option value="modified">Modified</option>
-                <option value="unchanged">Unchanged</option>
-              </select>
-              <label class="search-label" for="path-search">⌕</label>
-              <input id="path-search" type="search" placeholder="Filter paths" autocomplete="off">
-            </div>
-            <div class="table-scroll">
-              <table>
-                <thead>
-                  <tr><th scope="col">CHANGE</th><th scope="col">PATH</th><th scope="col">CANDIDATE</th><th scope="col">KEEPER</th></tr>
-                </thead>
-                <tbody id="changes">
-                  <tr><td colspan="4" class="empty-cell">Select a subset pair or compare two snapshots.</td></tr>
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
+        <section class="panel detail-panel" aria-labelledby="detail-title">
+          <div class="panel-heading detail-heading">
+            <h2 id="detail-title">File changes by relative path</h2>
+            <span id="pair-badge" class="badge neutral">No indexes compared</span>
+          </div>
+          <div id="change-summary" class="change-summary">
+            <span class="change-pill added">＋ 0 added</span>
+            <span class="change-pill removed">− 0 removed</span>
+            <span class="change-pill modified">✎ 0 modified</span>
+            <span class="change-pill unchanged">＝ 0 unchanged</span>
+          </div>
+          <div class="table-tools">
+            <label for="change-filter">Show</label>
+            <select id="change-filter">
+              <option value="all">All changes</option>
+              <option value="added">Added</option>
+              <option value="removed">Removed</option>
+              <option value="modified">Modified</option>
+              <option value="unchanged">Unchanged</option>
+            </select>
+            <label class="search-label" for="path-search">⌕</label>
+            <input id="path-search" type="search" placeholder="Filter paths" autocomplete="off">
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr><th scope="col">CHANGE</th><th scope="col">PATH</th><th scope="col">CANDIDATE</th><th scope="col">KEEPER</th></tr>
+              </thead>
+              <tbody id="changes">
+                <tr><td colspan="4" class="empty-cell">Compare two file indexes to see changes.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
       </main>
     </div>
   </body>

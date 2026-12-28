@@ -36,13 +36,13 @@ public:
     FileIndexDatabase();
 
     static FileIndexDatabase create(std::string indexDatabasePath, std::string indexSource, const std::set<std::string>& excludedDirNames = {});
-    static FileIndexDatabase open(std::string path);
+    static FileIndexDatabase open(std::string path, bool logOpening = true);
 
     std::vector<FileSystemEntry> getFileIndex();
 
 private:
     void createSqliteDatabase(std::string path);
-    void openSqliteDatabase(std::string path);
+    void openSqliteDatabase(std::string path, bool logOpening);
     void fillDatabase(std::string path, const std::set<std::string>& excludedDirNames);
 
     katla::SqliteDatabase m_database;

@@ -148,8 +148,7 @@ async function handleRequest(request, response, executable, port) {
     return;
   }
 
-  if (request.method !== "POST" ||
-      !["/api/scan", "/api/compare"].includes(url.pathname)) {
+  if (request.method !== "POST" || url.pathname !== "/api/compare") {
     sendJson(response, 404, { error: "Not found" });
     return;
   }
@@ -166,15 +165,13 @@ async function handleRequest(request, response, executable, port) {
       throw new Error("Request body must be a JSON object");
     }
 
-    let result;
-    if (url.pathname === "/api/scan") {
-      const root = validatePath(body.root, "root");
-      result = await runBacker(executable, ["scan-backups", "--source", root]);
-    } else {
-      const candidate = validatePath(body.candidate, "candidate");
-      const keeper = validatePath(body.keeper, "keeper");
-      result = await runBacker(executable, ["compare", "--candidate", candidate, "--keeper", keeper]);
-    }
+    const candidate = validatePath(body.candidate, "candidate");
+    const keeper = validatePath(body.keeper, "keeper");
+    const result = await runBacker(executable, [
+      "compare-file-index-json",
+      "--candidate", candidate,
+      "--keeper", keeper,
+    ]);
     sendJson(response, 200, result);
   } catch (error) {
     sendJson(response, error.statusCode ?? 400, { error: error.message });
