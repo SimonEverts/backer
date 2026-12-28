@@ -5,6 +5,8 @@
 #include <stdexcept>
 #include <utility>
 
+#include <sys/stat.h>
+
 namespace backer {
 namespace {
 
@@ -80,10 +82,11 @@ std::string jsonString(const std::string& value)
     return result.str();
 }
 
-void appendSize(std::ostringstream& json, const std::optional<std::uint64_t>& size)
+template <typename Number>
+void appendNumber(std::ostringstream& json, const std::optional<Number>& number)
 {
-    if (size.has_value()) {
-        json << size.value();
+    if (number.has_value()) {
+        json << number.value();
     } else {
         json << "null";
     }
@@ -160,10 +163,24 @@ FileIndexComparison compareFileIndexes(const std::vector<FileSystemEntry>& candi
     return comparison;
 }
 
+std::optional<std::int64_t> fileIndexTime(const std::string& indexPath)
+{
+    // C++17 can't portably convert std::filesystem::file_time_type to Unix time
+    struct stat status {};
+    if (stat(indexPath.c_str(), &status) != 0) {
+        return std::nullopt;
+    }
+    return static_cast<std::int64_t>(status.st_mtime);
+}
+
 std::string toJson(const FileIndexComparison& comparison)
 {
     std::ostringstream json;
-    json << "{\"candidateFileCount\":" << comparison.candidateFileCount
+    json << "{\"candidateIndexTime\":";
+    appendNumber(json, comparison.candidateIndexTime);
+    json << ",\"keeperIndexTime\":";
+    appendNumber(json, comparison.keeperIndexTime);
+    json << ",\"candidateFileCount\":" << comparison.candidateFileCount
          << ",\"keeperFileCount\":" << comparison.keeperFileCount
          << ",\"candidateIsStrictContentSubset\":"
          << (comparison.candidateIsStrictContentSubset ? "true" : "false")
@@ -181,9 +198,9 @@ std::string toJson(const FileIndexComparison& comparison)
         json << "{\"path\":" << jsonString(change.path)
              << ",\"kind\":" << jsonString(changeKindName(change.kind))
              << ",\"candidateSize\":";
-        appendSize(json, change.candidateSize);
+        appendNumber(json, change.candidateSize);
         json << ",\"keeperSize\":";
-        appendSize(json, change.keeperSize);
+        appendNumber(json, change.keeperSize);
         json << '}';
     }
     json << "]}";

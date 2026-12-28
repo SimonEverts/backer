@@ -218,6 +218,17 @@ h1 {
   color: #b13e36;
 }
 
+.notice.warning {
+  border-color: #ecd9ae;
+  background: #fffaf0;
+  color: #6f490e;
+}
+
+.notice.warning ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
 .stats {
   display: grid;
   grid-template-columns: repeat(4, minmax(130px, 1fr));

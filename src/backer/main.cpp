@@ -143,8 +143,10 @@ Use --help to show this help.)");
 
                 auto candidateIndex = backer::FileIndexDatabase::open(candidatePath.string(), false);
                 auto keeperIndex = backer::FileIndexDatabase::open(keeperPath.string(), false);
-                const auto comparison = backer::compareFileIndexes(
+                auto comparison = backer::compareFileIndexes(
                     candidateIndex.getFileIndex(), keeperIndex.getFileIndex());
+                comparison.candidateIndexTime = backer::fileIndexTime(candidatePath.string());
+                comparison.keeperIndexTime = backer::fileIndexTime(keeperPath.string());
                 std::cout << backer::toJson(comparison) << '\n';
                 return EXIT_SUCCESS;
             } catch (const std::runtime_error& ex) {

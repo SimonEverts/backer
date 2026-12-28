@@ -49,6 +49,16 @@
           Enter two directories with existing file indexes. Comparing indexes does not scan source files.
         </div>
 
+        <div id="index-warning" class="notice warning" hidden>
+          <strong>Check before deleting anything.</strong>
+          This result is only as recent as the indexes. Changes made after an index was written are not
+          noticed, and empty files and symbolic links are not in the index.
+          <ul>
+            <li>Candidate index written: <span id="candidate-index-time">—</span></li>
+            <li>Keeper index written: <span id="keeper-index-time">—</span></li>
+          </ul>
+        </div>
+
         <div class="stats" aria-label="Comparison summary">
           <article class="stat-card"><span>Candidate files</span><strong id="candidate-count">—</strong></article>
           <article class="stat-card"><span>Keeper files</span><strong id="keeper-count">—</strong></article>

@@ -44,6 +44,16 @@ function formatSize(size) {
   return `${value.toFixed(1)} ${unit}`;
 }
 
+function formatIndexTime(seconds) {
+  if (seconds === null || seconds === undefined) {
+    return "unknown";
+  }
+  return new Date(seconds * 1000).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
 function makeChangeBadge(kind) {
   const badge = document.createElement("span");
   badge.className = `change-badge ${kind}`;
@@ -59,6 +69,7 @@ function makeChangeBadge(kind) {
 
 function clearComparison() {
   comparisonResult = null;
+  document.querySelector("#index-warning").hidden = true;
   document.querySelector("#candidate-count").textContent = "—";
   document.querySelector("#keeper-count").textContent = "—";
   document.querySelector("#unchanged-count").textContent = "—";
@@ -86,6 +97,11 @@ function renderComparison() {
   }
 
   const result = comparisonResult;
+  document.querySelector("#candidate-index-time").textContent =
+    formatIndexTime(result.candidateIndexTime);
+  document.querySelector("#keeper-index-time").textContent =
+    formatIndexTime(result.keeperIndexTime);
+  document.querySelector("#index-warning").hidden = false;
   document.querySelector("#candidate-count").textContent =
     result.candidateFileCount.toLocaleString();
   document.querySelector("#keeper-count").textContent =

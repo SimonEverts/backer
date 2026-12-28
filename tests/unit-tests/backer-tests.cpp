@@ -171,6 +171,16 @@ namespace backer {
         EXPECT_FALSE(comparison.candidateIsStrictContentSubset);
     }
 
+    TEST(FileIndexComparisonTests, ReportsWhenIndexesWereWritten)
+    {
+        FileIndexComparison comparison;
+        comparison.candidateIndexTime = 1700000000;
+
+        const auto json = toJson(comparison);
+        EXPECT_NE(json.find("\"candidateIndexTime\":1700000000,"), std::string::npos) << json;
+        EXPECT_NE(json.find("\"keeperIndexTime\":null,"), std::string::npos) << json;
+    }
+
     TEST(BackerTests, GroupPotentialDuplicateFileTest) {
         auto fileGroupSet = FileGroupSet::createFromPath((katla::format("{}/{}", CMAKE_SOURCE_DIR, "tests/test-sets/group-potential-duplicate-files")));
         auto fileMap = fileGroupSet.fileMap();
@@ -610,6 +620,25 @@ namespace backer {
         }
 
         EXPECT_EQ(scan(index)->children->front()->hash, markedHash);
+    }
+
+    TEST_F(FileIndexTests, IndexTimeIsKeptWhenReadingTest) {
+        const auto before = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+        createIndex();
+        const auto after = std::chrono::system_clock::to_time_t(std::chrono::system_clock::now());
+
+        const auto indexTime = fileIndexTime(m_indexPath);
+        ASSERT_TRUE(indexTime.has_value());
+        EXPECT_GE(indexTime.value(), before - 1);
+        EXPECT_LE(indexTime.value(), after + 1);
+
+        // Reading an old index must not make it look recent
+        std::filesystem::last_write_time(m_indexPath,
+            std::filesystem::last_write_time(m_indexPath) - std::chrono::hours(24));
+        readIndex();
+        EXPECT_EQ(fileIndexTime(m_indexPath).value(), indexTime.value() - 24 * 60 * 60);
+
+        EXPECT_FALSE(fileIndexTime(m_indexPath + ".missing").has_value());
     }
 
     TEST_F(FileIndexTests, IndexOfEmptyDirectoryIsEmptyTest) {
